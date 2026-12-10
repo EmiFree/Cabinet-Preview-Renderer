@@ -5,7 +5,7 @@
     "subtitle": "Replace with sheet / room name",
     "specs": [
       ["Cabinets", "Rift cut white oak, light bleached"],
-      ["Tops", "Da Vinci 1st Choice, honed"]
+      ["Tops", "White stone, honed"]
     ],
     "notShown": ["Decorative hardware: style TBD (placeholders shown)"]
   },
@@ -48,11 +48,11 @@
     }
   ],
   "counters": [
-    { "id": "top", "material": "davinci-honed", "x0": -1, "x1": 68, "z0": 0, "z1": 25.75, "top": 36, "thickness": 1.5 }
+    { "id": "top", "material": "white-stone-honed", "x0": -1, "x1": 68, "z0": 0, "z1": 25.75, "top": 36, "thickness": 1.5 }
   ],
   "objects": [
     { "type": "wall", "id": "north-wall", "material": "drywall-paint", "min": [-24, 0, -6], "max": [96, 108, 0], "roomSide": "S" },
-    { "type": "box", "id": "backsplash", "material": "mcintyre-glacier-4x4", "min": [-1, 36, 0], "max": [68, 54, 0.35] }
+    { "type": "box", "id": "backsplash", "material": "tile-white-4x4", "min": [-1, 36, 0], "max": [68, 54, 0.35] }
   ],
   "views": [
     { "id": "main", "label": "Front", "position": [33.5, 70, 170], "target": [33.5, 32, 10], "fov": 40 },

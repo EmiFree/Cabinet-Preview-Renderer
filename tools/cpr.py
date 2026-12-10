@@ -40,13 +40,26 @@ ENGINE = ROOT / "engine"
 WORK = ROOT / "work"
 SCHEMA = "cpr-job/1"
 FACINGS = {"N": (0, -1), "S": (0, 1), "E": (1, 0), "W": (-1, 0)}
+_R2 = 0.5 ** 0.5
+RUN_FACINGS = {**FACINGS, "NE": (_R2, -_R2), "NW": (-_R2, -_R2), "SE": (_R2, _R2), "SW": (-_R2, _R2)}
+OBJ_FACINGS = RUN_FACINGS
+
+
+def rect_corners(k):
+    """Plan corners of {x0, x1, z0, z1, angle}; angle (degrees) turns it about its centre, +x side toward +z."""
+    import math
+    cx, cz = (k["x0"] + k["x1"]) / 2, (k["z0"] + k["z1"]) / 2
+    hx, hz = abs(k["x1"] - k["x0"]) / 2, abs(k["z1"] - k["z0"]) / 2
+    a = math.radians(k.get("angle") or 0)
+    c, s_ = math.cos(a), math.sin(a)
+    return [(round(cx + dx * c - dz * s_, 3), round(cz + dx * s_ + dz * c, 3)) for dx, dz in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))]
 ITEM_TYPES = {"cabinet", "blank", "end-panel", "filler"}
 OBJECT_TYPES = {"box", "wall", "sink", "faucet", "outlet", "tube-shelving", "rangetop", "hood", "ceiling",
                 "led-strip", "shelf", "leg", "paneling"}
 MATERIAL_KINDS = {"procedural", "image", "color", "metal", "glass", "sky"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 # procedural texture generators defined in engine/textures.js (GENERATORS); keep in sync when adding one
-GENERATOR_NAMES = {"wood-rift", "wood-plain", "stone", "tile-grid", "plank-offset"}
+GENERATOR_NAMES = {"wood-rift", "wood-plain", "stone", "tile-grid", "plank-offset", "brick"}
 JOB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
@@ -107,7 +120,7 @@ def require_job(name):
 
 
 def job_ref(d):
-    """Path of a job folder relative to jobs/, e.g. "moore-bar" or "examples/example-features" (used in viewer URLs)."""
+    """Path of a job folder relative to jobs/, e.g. "smith-kitchen" or "examples/example-features" (used in viewer URLs)."""
     return Path(d).resolve().relative_to(JOBS.resolve()).as_posix()
 
 
@@ -205,6 +218,13 @@ def custom_problems(jid, inst, reg):
         return [f'{where}: id clashes with the registry material "{jid}"; choose another id']
     if not isinstance(inst, dict):
         return [f"{where}: must be an object like {{\"base\": \"custom-rift\", \"color\": \"#8a5a3b\"}}"]
+    if "base" not in inst and "kind" in inst:
+        # a full material definition kept in the job (same fields as a registry entry), e.g. a specific tile
+        if inst.get("kind") == "image":
+            return [f"{where}: image materials need a file in textures/, so they belong in the registry"]
+        if "custom" in inst:
+            return [f'{where}: "custom" is only for registry bases']
+        return [f"{where}: " + p.split(": ", 1)[1] for p in registry_problems({"materials": {jid: inst}})]
     base = inst.get("base")
     bdef = reg["materials"].get(base)
     if not bdef:
@@ -392,9 +412,9 @@ def validate_job(job, reg):
         if run.get("id") in ids:
             errors.append(f"{where}: duplicate id")
         ids.add(run.get("id"))
-        n = FACINGS.get(run.get("facing"))
+        n = RUN_FACINGS.get(run.get("facing"))
         if not n:
-            errors.append(f"{where}: facing must be N, S, E or W (the direction the fronts point)")
+            errors.append(f"{where}: facing must be N, S, E, W, NE, NW, SE or SW (the direction the fronts point)")
             continue
         o = run.get("origin")
         if not is_pt(o, 2):
@@ -477,7 +497,7 @@ def validate_job(job, reg):
                 continue
             for k in cuts:
                 if all(num(k.get(q)) for q in ("x0", "x1", "z0", "z1")):
-                    corners = ((k["x0"], k["z0"]), (k["x1"], k["z0"]), (k["x1"], k["z1"]), (k["x0"], k["z1"]))
+                    corners = rect_corners(k)
                     if not all(point_in_poly(x, z, ol) for x, z in corners):
                         errors.append(f"{where}: on an outline counter a cutout must sit fully inside the outline")
             for w_ in wf:
@@ -541,8 +561,8 @@ def validate_job(job, reg):
         if t in ("faucet", "outlet"):
             if not is_pt(ob.get("position"), 3):
                 errors.append(f"{where}: position must be [x, y, z]")
-            if ob.get("facing", "S") not in FACINGS:
-                errors.append(f"{where}: facing must be N, S, E or W")
+            if ob.get("facing", "S") not in (OBJ_FACINGS if t == "faucet" else FACINGS):
+                errors.append(f"{where}: facing must be N, S, E or W" + (" (or NE, NW, SE, SW)" if t == "faucet" else ""))
         if t in ("sink", "rangetop", "hood", "shelf"):
             if not rect4:
                 errors.append(f"{where}: x0, x1, z0, z1 are required")
@@ -1090,7 +1110,7 @@ def plan_svg(job, report, title):
     for c in report["counters"]:
         out.append(f'<polygon points="{poly(c["outline"])}" fill="#f3ece0" fill-opacity="0.55" stroke="#b28f5f" stroke-width="1.5" stroke-dasharray="8 4"/>')
         for k in c["cutouts"]:
-            out.append(f'<rect x="{X(k["x0"])}" y="{Z(k["z0"])}" width="{(k["x1"] - k["x0"]) * S:.1f}" height="{(k["z1"] - k["z0"]) * S:.1f}" fill="#ffffff" stroke="#b28f5f" stroke-width="1"/>')
+            out.append(f'<polygon points="{poly(rect_corners(k))}" fill="#ffffff" stroke="#b28f5f" stroke-width="1"/>')
     # runs
     for r in report["runs"]:
         wall = r["mount"] == "wall"
@@ -1452,6 +1472,140 @@ def cmd_package(a):
     return 0
 
 
+# ---------- publish: upload standalone viewers to Cloudflare Workers KV (served by deploy/worker.js) ----------
+PUBLISH_CONFIG = ROOT / "publish.config.json"
+# link ids: 8 characters, lowercase letters and digits without look-alikes (0/o, 1/l/i), so a link can be read
+# out over the phone. 31^8 is about 850 billion, so links can't be guessed. deploy/worker.js checks the same form.
+LINK_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
+LINK_LEN = 8
+
+
+def new_link_id():
+    import secrets
+    return "".join(secrets.choice(LINK_ALPHABET) for _ in range(LINK_LEN))
+
+
+def publish_config():
+    if not PUBLISH_CONFIG.is_file():
+        raise CprError(f"Publishing is not set up: {rel(PUBLISH_CONFIG)} is missing. See deploy/README.md.")
+    cfg = load_json(PUBLISH_CONFIG)
+    for k in ("accountId", "namespaceId", "baseUrl"):
+        if not cfg.get(k):
+            raise CprError(f'{rel(PUBLISH_CONFIG)} needs "{k}". See deploy/README.md.')
+    token = os.environ.get("CPR_CF_TOKEN", "").strip()
+    if not token:
+        raise CprError("The CPR_CF_TOKEN environment variable is not set (a Cloudflare API token with Workers KV Storage: Edit). See deploy/README.md.")
+    cfg["baseUrl"] = cfg["baseUrl"].rstrip("/") + "/"
+    return cfg, token
+
+
+def kv_request(cfg, token, method, key, body=None, content_type=None):
+    import urllib.request
+    import urllib.error
+    url = (f"https://api.cloudflare.com/client/v4/accounts/{cfg['accountId']}/storage/kv/namespaces/"
+           f"{cfg['namespaceId']}/values/{urllib.parse.quote(key, safe='')}")
+    req = urllib.request.Request(url, data=body, method=method)
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("User-Agent", "cabinet-preview-renderer")
+    if content_type:
+        req.add_header("Content-Type", content_type)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            errs = json.loads(e.read().decode("utf-8")).get("errors") or []
+            msg = "; ".join(f"{x.get('code')}: {x.get('message')}" for x in errs) or e.reason
+        except Exception:
+            msg = e.reason
+        if method == "DELETE" and e.code == 404:
+            return {"success": True}
+        raise CprError(f"Cloudflare refused the {method} (HTTP {e.code}): {msg}")
+    except urllib.error.URLError as e:
+        raise CprError(f"Could not reach Cloudflare: {e.reason}")
+
+
+def multipart(fields):
+    """fields: list of (name, filename or None, content_type, bytes) -> (body, content_type)"""
+    import uuid as _uuid
+    boundary = "cpr" + _uuid.uuid4().hex
+    out = bytearray()
+    for name, filename, ctype, data in fields:
+        out += f"--{boundary}\r\n".encode()
+        disp = f'form-data; name="{name}"' + (f'; filename="{filename}"' if filename else "")
+        out += f"Content-Disposition: {disp}\r\nContent-Type: {ctype}\r\n\r\n".encode()
+        out += data + b"\r\n"
+    out += f"--{boundary}--\r\n".encode()
+    return bytes(out), f"multipart/form-data; boundary={boundary}"
+
+
+def cmd_publish(a):
+    from datetime import datetime, timezone
+    d = require_job(a.job)
+    cfg, token = publish_config()
+    job_path = d / "job.json"
+    job = load_json(job_path)
+    pub = job.get("publish") or {}
+    pid = pub.get("id")
+    if a.new_link or not pid:
+        pid = new_link_id()
+    out, mode = build_standalone(a.job, Path(tempfile.gettempdir()) / f"cpr-publish-{pid}.html", "inline")
+    html = out.read_bytes()
+    out.unlink(missing_ok=True)
+    if len(html) > 25 * 1024 * 1024:
+        raise CprError(f"The viewer is {len(html) // (1024 * 1024)} MB; Workers KV takes at most 25 MB per page.")
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    title = (job.get("info") or {}).get("title") or a.job
+    meta = {"job": a.job, "title": title, "publishedAt": now}
+    body, ctype = multipart([("value", "index.html", "text/html; charset=utf-8", html),
+                             ("metadata", None, "application/json", json.dumps(meta).encode("utf-8"))])
+    kv_request(cfg, token, "PUT", pid, body, ctype)
+    old = pub.get("id")
+    if a.new_link and old and old != pid:
+        kv_request(cfg, token, "DELETE", old)
+    url = cfg["baseUrl"] + pid
+    job["publish"] = {"id": pid, "url": url, "publishedAt": now, "firstPublishedAt": pub.get("firstPublishedAt") if pub.get("id") == pid and pub.get("firstPublishedAt") else now}
+    save_json(job_path, job)
+    print(f"Published {a.job} ({len(html) // 1024} KB): {url}")
+    if a.new_link and old and old != pid:
+        print(f"The old link ({cfg['baseUrl'] + old}) was taken down.")
+    print("Cloudflare can take up to a minute to show a change everywhere.")
+    return 0
+
+
+def cmd_unpublish(a):
+    d = require_job(a.job)
+    job_path = d / "job.json"
+    job = load_json(job_path)
+    pub = job.get("publish") or {}
+    if not pub.get("id"):
+        print(f"{a.job} is not published.")
+        return 0
+    cfg, token = publish_config()
+    kv_request(cfg, token, "DELETE", pub["id"])
+    job.pop("publish", None)
+    save_json(job_path, job)
+    print(f"Took down {a.job}: {pub.get('url') or pub['id']} no longer works (allow up to a minute).")
+    return 0
+
+
+def cmd_published(a):
+    rows = []
+    for j in list_jobs():
+        d = find_job(j["name"])
+        try:
+            pub = (load_json(d / "job.json").get("publish") or {}) if d else {}
+        except CprError:
+            continue
+        if pub.get("id"):
+            rows.append((j["name"], pub.get("publishedAt", "?"), pub.get("url") or pub["id"]))
+    if not rows:
+        print("No published jobs.")
+    for name, when, url in sorted(rows):
+        print(f"{name:32} {when:22} {url}")
+    return 0
+
+
 def cmd_help(a, parser):
     parser.print_help()
     return 0
@@ -1470,7 +1624,7 @@ def main(argv=None):
     s.set_defaults(fn=cmd_doctor)
 
     s = sub.add_parser("new-job", help="create jobs/<name>/ from the template (jobs are looked up in jobs/ and jobs/examples/)")
-    s.add_argument("name", help="lowercase-hyphen name, e.g. moore-bar")
+    s.add_argument("name", help="lowercase-hyphen name, e.g. smith-kitchen")
     s.add_argument("--title", help="display title")
     s.add_argument("--source", action="append", help="drawing file (PDF/image) to copy into the job's source/ folder; repeatable")
     s.set_defaults(fn=cmd_new_job)
@@ -1578,6 +1732,18 @@ def main(argv=None):
     s.add_argument("--include-sources", action="store_true", help="include jobs/*/source (client drawings)")
     s.add_argument("--no-runtime", action="store_true", help="leave out the bundled Windows Python")
     s.set_defaults(fn=cmd_package)
+
+    s = sub.add_parser("publish", help="upload the job's interactive viewer to the website (<baseUrl>/<8-character id>); republishing keeps the same link")
+    s.add_argument("job")
+    s.add_argument("--new-link", action="store_true", help="make a fresh link and take the old one down")
+    s.set_defaults(fn=cmd_publish)
+
+    s = sub.add_parser("unpublish", help="take the job's viewer off the website and forget its link")
+    s.add_argument("job")
+    s.set_defaults(fn=cmd_unpublish)
+
+    s = sub.add_parser("published", help="list published jobs and their links")
+    s.set_defaults(fn=cmd_published)
 
     a = p.parse_args(argv)
     if a.cmd == "textures" and not getattr(a, "tcmd", None):

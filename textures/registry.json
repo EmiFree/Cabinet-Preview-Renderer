@@ -52,6 +52,17 @@
         "gloss": 0.35
       }
     },
+    "custom-paint": {
+      "label": "Paint, any colour (customisable)",
+      "category": "paint",
+      "kind": "color",
+      "color": "#e8e4da",
+      "roughness": 0.6,
+      "custom": {
+        "color": "#e8e4da",
+        "gloss": 0.4
+      }
+    },
     "custom-metal": {
       "label": "Custom metal (choose color and gloss)",
       "category": "metal",
@@ -92,8 +103,8 @@
       "color": "#9c8a6c",
       "roughness": 0.8
     },
-    "davinci-honed": {
-      "label": "Da Vinci 1st Choice, honed",
+    "white-stone-honed": {
+      "label": "White stone, honed (marble look)",
       "category": "stone",
       "kind": "procedural",
       "generator": "stone",
@@ -105,8 +116,8 @@
       "repeatInches": [60, 60],
       "roughness": 0.55
     },
-    "mcintyre-glacier-4x4": {
-      "label": "McIntyre high fired porcelain, Glacier, 4x4 straight stack, Cape Gray grout",
+    "tile-white-4x4": {
+      "label": "White porcelain tile, 4x4 straight stack, grey grout",
       "category": "tile",
       "kind": "procedural",
       "generator": "tile-grid",
@@ -118,37 +129,6 @@
       },
       "repeatInches": [4, 4],
       "roughness": 0.28
-    },
-    "mcintyre-glacier-bar-liner": {
-      "label": "McIntyre bar liner, Glacier, 13/16 x 8",
-      "category": "tile",
-      "kind": "procedural",
-      "generator": "tile-grid",
-      "params": {
-        "base": "#e3e7e5",
-        "grout": "#9fa09b",
-        "groutPx": 4,
-        "px": [512, 64]
-      },
-      "repeatInches": [8, 1],
-      "roughness": 0.3
-    },
-    "lafabbrica-kauri-tasman-8x48": {
-      "label": "La Fabbrica Kauri Tasman porcelain, 8x48 offset",
-      "category": "tile",
-      "kind": "procedural",
-      "generator": "plank-offset",
-      "params": {
-        "grout": "#6f5d4c",
-        "colors": [
-          "#a38a6f",
-          "#94795e",
-          "#b09679"
-        ],
-        "seed": 3
-      },
-      "repeatInches": [48, 16],
-      "roughness": 0.6
     },
     "drywall-paint": {
       "label": "Painted drywall (neutral, not specified)",
@@ -213,7 +193,7 @@
       "roughness": 0.4
     },
     "soapstone-honed": {
-      "label": "Soapstone, honed (Monterey) - colour approximate",
+      "label": "Soapstone, honed - colour approximate",
       "category": "stone",
       "kind": "procedural",
       "generator": "stone",
@@ -229,8 +209,8 @@
       "repeatInches": [60, 60],
       "roughness": 0.72
     },
-    "fantastico-onyx-polished": {
-      "label": "Fantastico Onyx, polished - colour approximate",
+    "onyx-polished": {
+      "label": "Onyx, polished - colour approximate",
       "category": "stone",
       "kind": "procedural",
       "generator": "stone",
@@ -278,8 +258,8 @@
       "repeatInches": [14, 28],
       "roughness": 0.5
     },
-    "parker-olive-2x7": {
-      "label": "Parker Olive tile, 2-3/4 x 7-1/2, horizontal stack - colour approximate",
+    "tile-olive-2x7": {
+      "label": "Olive green tile, 2-3/4 x 7-1/2, horizontal stack - colour approximate",
       "category": "tile",
       "kind": "procedural",
       "generator": "tile-grid",
