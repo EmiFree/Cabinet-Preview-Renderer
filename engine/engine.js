@@ -6,7 +6,15 @@
   'use strict';
   const CPR = (window.CPR = window.CPR || {});
 
-  const FACING = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
+  const R2 = Math.SQRT1_2;
+  const FACING = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0], NE: [R2, -R2], NW: [-R2, -R2], SE: [R2, R2], SW: [-R2, R2] };
+  // a rectangle {x0, x1, z0, z1, angle} -> its 4 plan corners; angle (degrees) turns it about its centre,
+  // positive turns the +x side toward +z (south) on the plan
+  const rectCorners = (k) => {
+    const cx = (k.x0 + k.x1) / 2, cz = (k.z0 + k.z1) / 2, hx = Math.abs(k.x1 - k.x0) / 2, hz = Math.abs(k.z1 - k.z0) / 2;
+    const a = (k.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([dx, dz]) => [cx + dx * c - dz * s, cz + dx * s + dz * c]);
+  };
   CPR.FACING = FACING;
 
   const DEFAULTS = {
@@ -113,9 +121,9 @@
       if (beadRoute !== false) grooveRect(g, s - 0.42, s - 0.42, w - s + 0.42, h - s + 0.42, T);
       return g;
     }
-    function slab(w, h, beadRoute) {
-      const g = new THREE.Group();
-      B(g, 0, w, 0, h, 0, T, lib.get(CF.cabinet, 'h'));
+    function slab(w, h, beadRoute, grain) {
+      const g = new THREE.Group();   // grain: 'vertical' runs the wood grain up the front; default is horizontal
+      B(g, 0, w, 0, h, 0, T, grain === 'vertical' ? lib.get(CF.cabinet) : lib.get(CF.cabinet, 'h'));
       if (beadRoute !== false) grooveRect(g, 0.55, 0.55, w - 0.55, h - 0.55, T);
       return g;
     }
@@ -223,7 +231,7 @@
     function makeFront(f, w, h) {
       if (!f || f.style === 'none') return null;
       let g;
-      if (f.style === 'slab') g = slab(w, h, f.beadRoute);
+      if (f.style === 'slab') g = slab(w, h, f.beadRoute, f.grain);
       else if (f.style === 'slat') g = slats(w, h, f);
       else if (f.style === 'appliance') g = appliance(w, h, f);
       else g = shaker(w, h, f.stile, f.beadRoute);
@@ -279,10 +287,11 @@
     // Sinks cut into whatever cabinet box sits under them (automatically, whatever the item's sinkBase/sinkDepth say),
     // so the bowl never shows the carcass top through it.
     const sinkCuts = (job.objects || []).filter((o) => o.type === 'sink' && [o.x0, o.x1, o.z0, o.z1].every(num))
-      .map((o) => ({ x0: Math.min(o.x0, o.x1), x1: Math.max(o.x0, o.x1), z0: Math.min(o.z0, o.z1), z1: Math.max(o.z0, o.z1), bottom: (o.rim ?? D.boxTop) - (o.depth ?? 7) }));
+      .map((o) => { const cs = rectCorners(o), xs = cs.map((q) => q[0]), zs = cs.map((q) => q[1]);
+        return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), bottom: (o.rim ?? D.boxTop) - (o.depth ?? 7) }; });
     for (const run of job.runs || []) {
       const n = FACING[run.facing];
-      if (!n) { warnings.push(`run ${run.id}: facing must be N, S, E or W`); continue; }
+      if (!n) { warnings.push(`run ${run.id}: facing must be N, S, E, W, NE, NW, SE or SW`); continue; }
       CF = merge(F, run.finishes || {});
       const mount = run.mount || 'floor';
       const depth = run.depth ?? (mount === 'wall' ? 12 : 24);
@@ -334,7 +343,7 @@
         if (it.type === 'end-panel') {
           const isLeft = p.x0 === 0;
           const ph = boxTop - BASE;
-          const panel = it.style === 'slat' ? slats(depth + T, ph, it) : it.style === 'slab' ? slab(depth + T, ph, it.beadRoute) : shaker(depth + T, ph, it.stile ?? 3, it.beadRoute);
+          const panel = it.style === 'slat' ? slats(depth + T, ph, it) : it.style === 'slab' ? slab(depth + T, ph, it.beadRoute, it.grain) : shaker(depth + T, ph, it.stile ?? 3, it.beadRoute);
           panel.rotation.y = isLeft ? -Math.PI / 2 : Math.PI / 2;
           panel.position.set(isLeft ? p.x0 + w : p.x0, BASE, isLeft ? 0 : depth + T);
           if (w > T) B(g, isLeft ? p.x0 + T : p.x0, isLeft ? p.x1 : p.x1 - T, BASE, boxTop, 0, depth + T, V);
@@ -419,7 +428,7 @@
         // polygon top: extrude a Shape (x, z) downward from top; cutouts become holes and must sit inside
         const shape = new THREE.Shape(c.outline.map(([x, z]) => new THREE.Vector2(x, -z)));
         for (const k of cuts) {
-          const h = new THREE.Path([[k.x0, k.z0], [k.x1, k.z0], [k.x1, k.z1], [k.x0, k.z1]].map(([x, z]) => new THREE.Vector2(x, -z)));
+          const h = new THREE.Path(rectCorners(k).map(([x, z]) => new THREE.Vector2(x, -z)));
           shape.holes.push(h);
         }
         const geo = new THREE.ExtrudeGeometry(shape, { depth: th - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, steps: 1 });
@@ -468,7 +477,7 @@
     }
 
     // ---------- free objects ----------
-    const faceRot = { N: Math.PI, S: 0, E: Math.PI / 2, W: -Math.PI / 2 };
+    const faceRot = Object.fromEntries(Object.entries(FACING).map(([k, n]) => [k, Math.atan2(n[0], n[1])]));
     for (const o of job.objects || []) {
       try {
         switch (o.type) {
@@ -478,9 +487,12 @@
           case 'wall': buildWall(o); break;
           case 'sink': {
             const m = lib.get(o.material || 'stainless'), rim = o.rim ?? D.boxTop, dp = o.depth ?? 7, t = 0.1;
-            B(scene, o.x0, o.x1, rim - dp, rim - dp + 0.2, o.z0, o.z1, m);
-            B(scene, o.x0, o.x0 + t, rim - dp, rim, o.z0, o.z1, m); B(scene, o.x1 - t, o.x1, rim - dp, rim, o.z0, o.z1, m);
-            B(scene, o.x0, o.x1, rim - dp, rim, o.z0, o.z0 + t, m); B(scene, o.x0, o.x1, rim - dp, rim, o.z1 - t, o.z1, m);
+            // bowl built around its centre in a group, so "angle" (degrees, as for counter cutouts) can turn it
+            const scx = (o.x0 + o.x1) / 2, scz = (o.z0 + o.z1) / 2, hx = Math.abs(o.x1 - o.x0) / 2, hz = Math.abs(o.z1 - o.z0) / 2;
+            const sg = new THREE.Group(); sg.position.set(scx, 0, scz); sg.rotation.y = -(o.angle || 0) * Math.PI / 180; scene.add(sg);
+            B(sg, -hx, hx, rim - dp, rim - dp + 0.2, -hz, hz, m);
+            B(sg, -hx, -hx + t, rim - dp, rim, -hz, hz, m); B(sg, hx - t, hx, rim - dp, rim, -hz, hz, m);
+            B(sg, -hx, hx, rim - dp, rim, -hz, -hz + t, m); B(sg, -hx, hx, rim - dp, rim, hz - t, hz, m);
             // drain: black disc lying on the bowl floor (default on, 3.5" dia, centred). drain: false hides it;
             // drain: { diameter, position: [x, z], material } changes it.
             if (o.drain !== false) {

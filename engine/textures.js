@@ -86,6 +86,29 @@
         g.fillStyle = gr; g.fillRect(gw / 2, gw / 2, w - gw, h - gw);
       });
     },
+    // Running-bond brick: `courses` rows of `bricks` bricks per tile, every other row offset by half a brick.
+    // repeatInches = [bricks x brick module, courses x course module], e.g. [16, 10.5] for 2 bricks x 4 courses of 8 x 2-5/8.
+    'brick'(p) {
+      const rnd = makeRng(p.seed || 7);
+      const colors = p.colors || ['#8a4a3c', '#7a3f33', '#96574a'];
+      const bricks = p.bricks || 2, courses = p.courses || 4;
+      return canvasTexture(1024, 672, (g, w, h) => {
+        g.fillStyle = p.mortar || '#6b645b'; g.fillRect(0, 0, w, h);
+        const bw = w / bricks, ch = h / courses, m = (p.mortarFraction || 0.12) * ch;
+        for (let r = 0; r < courses; r++) {
+          const off = (r % 2) * bw / 2;
+          for (let k = -1; k <= bricks; k++) {
+            const x0 = k * bw + off, y0 = r * ch;
+            g.fillStyle = colors[Math.floor(rnd() * colors.length)];
+            g.fillRect(x0 + m / 2, y0 + m / 2, bw - m, ch - m);
+            for (let i = 0; i < 25; i++) { // speckle
+              g.fillStyle = `rgba(${rnd() < 0.5 ? '40,20,15' : '200,150,120'},${0.05 + rnd() * 0.1})`;
+              g.fillRect(x0 + m / 2 + rnd() * (bw - m - 6), y0 + m / 2 + rnd() * (ch - m - 6), 3 + rnd() * 6, 3 + rnd() * 6);
+            }
+          }
+        }
+      });
+    },
     // Two courses of long plank tiles, second course offset by half. repeatInches = [plank length, 2 x plank height].
     'plank-offset'(p) {
       const rnd = makeRng(p.seed || 3);
@@ -195,11 +218,13 @@
   CPR.grooveFor = (hex) => toHex(mix(hexRgb(hex), [0, 0, 0], 0.55)); // dark shadow colour for a given wood colour
 
   // Build materials from the registry. imageSource(id, entry) returns a URL or data URI for image textures.
-  // jobMaterials: the job's "materials" object (custom instances); they may shadow nothing in the registry.
+  // jobMaterials: the job's "materials" object: custom copies of registry bases ({base, color, ...}) or full
+  // definitions ({kind, color | generator + params, ...}); they may shadow nothing in the registry.
   CPR.createMaterialLibrary = function (registry, imageSource, jobMaterials) {
     const regDefs = registry.materials || {};
     const defs = { ...regDefs };
     for (const [id, inst] of Object.entries(jobMaterials || {})) {
+      if (!inst.base && inst.kind) { defs[id] = inst; continue; } // full definition kept in the job
       const base = regDefs[inst.base];
       if (!base) throw new Error(`Job material "${id}": base "${inst.base}" is not in textures/registry.json.`);
       if (!base.custom) throw new Error(`Job material "${id}": base "${inst.base}" is not customisable (no "custom" block).`);

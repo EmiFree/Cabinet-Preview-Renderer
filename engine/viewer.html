@@ -68,7 +68,7 @@ body.capture .tabs,body.capture .block,body.capture .hint{display:none}
 <script>
 /*
   URL parameters (served mode, via tools "serve"):
-    job=<folder under jobs/>   e.g. moore-bar or examples/example-features; required unless the page is a standalone build
+    job=<folder under jobs/>   e.g. smith-kitchen or examples/example-features; required unless the page is a standalone build
     view=<view id>             start on this view
     capture=1                  hide all UI (for screenshots); renders at the window size
     save=all|<id,id>           with capture=1: render those views and POST PNGs to /api/save (server must be running)
@@ -91,7 +91,7 @@ body.capture .tabs,body.capture .block,body.capture .hint{display:none}
       if (!name) throw new Error('Missing ?job=<job folder name> in the URL.');
       const get = async (u) => { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(`Could not load ${u} (HTTP ${r.status})`); return r.json(); };
       registry = await get('../textures/registry.json');
-      // name is the folder under jobs/, e.g. "moore-bar" or "examples/example-features"
+      // name is the folder under jobs/, e.g. "smith-kitchen" or "examples/example-features"
       job = await get(`../jobs/${name.split('/').map(encodeURIComponent).join('/')}/job.json`);
     }
     const capture = Q.get('capture') === '1';

@@ -54,6 +54,8 @@ Windows 10/11 PC) and **internet access** (three.js and pdf.js load from public 
 | `textures list [--json]` | Lists every material id you can use in a job. |
 | `textures add <id> --file IMG --repeat W H [--category C] [--label L] [--roughness R]` | Registers a new image texture (see section 7). |
 | `job-material <job> <id> --base custom-rift --color "#8a5a3b" [--gloss 0.4] [--seed N] [--grain-contrast 0.4]` | Creates or changes a **custom-coloured material inside one job** (section 7.1). `--list` shows them, `--remove` deletes one. |
+| `publish <job> [--new-link]` | Uploads the job's interactive viewer to the website (Cloudflare) and prints its link, `<baseUrl>/<id>` (8 random characters). Republishing keeps the same link. Needs one-time setup: see `deploy/README.md`. **Only publish when the user asks**: the page is public to anyone with the link. |
+| `unpublish <job>` / `published` | Takes a published viewer down / lists published jobs and their links. |
 | `package [--out FILE.zip] [--include-outputs] [--include-sources] [--no-runtime]` | Zips the project for handing to someone else. The zip is written outside the project folder. |
 
 `<command> --help` shows every option.
@@ -72,8 +74,7 @@ Windows 10/11 PC) and **internet access** (three.js and pdf.js load from public 
      labels are page fractions, so you can read off the next crop directly. Zoom until the line work is crisp.
 3. **Measure** (section 4). Written dimensions always win over scaled ones. Record every assumption.
 4. **Choose a coordinate origin and write `jobs/<job>/job.json`** (sections 3 and 5). Start from the
-   template and copy patterns from the worked examples:
-   - `jobs/moore-bar/`: a U-shaped bar with corner lazy susans, sink, tile, window, shelving and a bar top
+   template and copy patterns from the worked example (and from earlier jobs on this computer, if any):
    - `jobs/examples/example-features/` (job name `example-features`): every engine feature in one small kitchen. It has wall cabinets with a light
      rail, LEDs and a soffit; a tall oven and wine column; nested drawer columns; flush, applied and recessed
      bases; slat fronts; an angled island top with a waterfall end and legs; a rangetop with a tapered hood;
@@ -135,14 +136,14 @@ Then tell the user, briefly, what was assumed or measured from scale, and what w
 - **Plan view, north up:** `+x` = east = **right on the plan page**, `+z` = south = **down on the plan page**.
   This matches the PDF page (x right, y down), so plan measurements map straight across.
 - `+y` = up. The floor is `y = 0`.
-- Pick an origin that makes the numbers easy, usually a wall face. In the Moore example `x = 0` is the
-  east wall face and `z = 0` is the north pony-wall face, so most cabinets have negative x.
+- Pick an origin that makes the numbers easy, usually a wall face. For example, `x = 0` at the
+  east wall face and `z = 0` at the north wall face means most cabinets have negative x.
 
 ### Cabinet runs
 
 A **run** is a straight row of base cabinets that share a back line and depth.
 
-- `facing`: the direction the **fronts point** (`N`, `S`, `E` or `W`). It is the direction you would
+- `facing`: the direction the **fronts point** (`N`, `S`, `E` or `W`, or a 45 degree diagonal `NE`, `NW`, `SE`, `SW`). It is the direction you would
   walk in to back away from the cabinets. A run against the north wall faces `S`.
 - `origin: [x, z]`: the **back-left corner** of the run, where "left" is as seen standing in front of
   the cabinets and looking at them.
@@ -158,10 +159,16 @@ A **run** is a straight row of base cabinets that share a back line and depth.
 | W | east | south (+z) | west (-x) |
 | E | west | north (-z) | east (+x) |
 
+**45 degree corner cabinets** (an angled sink base across an inside corner): give the cabinet its own run with
+a diagonal `facing` (for a corner in the north-east, `SW`). The origin is still the back-left corner seen from the
+front, and items still run to the viewer's right (for `SW`, toward south-east). Put the door-face line where the
+two neighbouring runs' door faces meet it, then step back `depth + 0.75` along the facing to get the back line.
+Fill the corner behind it with `blank` items on the straight runs (hidden inside the angled box). Use an `outline`
+counter with the clipped corner, and turn the sink and its cutout with `"angle": 45` so the bowl sits square to the doors.
+
 **Corners:** let one run continue into the corner as a `blank` item (a carcass with no fronts) and start
 the perpendicular run at the first run's **door face**. For a pie-cut lazy susan, model the two door leaves
-as two narrow `cabinet` items, one on each run, beside the blank corner. The Moore job does this in both
-corners.
+as two narrow `cabinet` items, one on each run, beside the blank corner.
 
 ---
 
@@ -319,6 +326,7 @@ Front fields:
                            // "appliance" (built-in appliance face), "none" (open)
   "stile": 2.25,           // shaker frame width; "thin shaker" = 1, narrow leaves about 1.75
   "beadRoute": true,       // groove detail (shaker: inside the frame; slab: around the perimeter); false = plain
+  "grain": "vertical",     // slab only (also slab end panels): run the wood grain up the front; default horizontal
   "width": 15,             // optional fixed width
   "slatWidth": 1.5, "gap": 0.375, "depth": 0.25,   // "slat" only: slat width, groove width, groove depth
   "kind": "wall-oven",     // "appliance" only, see below
@@ -370,7 +378,7 @@ fronts.
 ### 5.2 Counters
 
 ```jsonc
-{ "id": "east-top", "material": "davinci-honed",
+{ "id": "east-top", "material": "white-stone-honed",
   "x0": -26.25, "x1": 0, "z0": 26.25, "z1": 61.75,     // plan rectangle (overhangs included)
   "top": 36, "thickness": 1.5,
   "edge": "eased",                                      // "eased" (default), "square", or {"profile": "mitered", "height": 3}
@@ -380,12 +388,13 @@ fronts.
 ```
 
 ```jsonc
-{ "id": "island-top", "material": "fantastico-onyx-polished", "top": 36, "thickness": 1.5,
+{ "id": "island-top", "material": "onyx-polished", "top": 36, "thickness": 1.5,
   "outline": [[50.75, 70], [134, 70], [140, 84], [134, 98], [50.75, 98]],   // any polygon, [x, z] points in order
   "cutouts": [ ... ],                                   // must sit fully inside an outline
   "waterfall": [4] }                                    // outline edges by index: edge i runs from point i to point i+1
 ```
 
+- A cutout may have `angle` (degrees, about its centre, as for sinks). Angled cutouts are for `outline` counters.
 - **Rectangles** take any number of cutouts, including cutouts that reach or cross the edge. Use those for
   notches and for rangetops that run to the counter edge.
 - **`outline`** draws any polygon top: angled islands, clipped corners, L shapes in one piece. Its cutouts must
@@ -405,7 +414,7 @@ fronts.
 |---|---|
 | `box` | `material`, `min: [x,y,z]`, `max: [x,y,z]`, optional `grain: "h"` for wood. Use it for walls without openings, pony walls, caps, bar tops and **tile fields** (a box about 0.35" thick on the wall face). |
 | `wall` | `material`, `min`, `max`, `roomSide` (`N/S/E/W`, the side facing the room), `openings: [...]` (see below). |
-| `sink` | `x0, x1, z0, z1` (bowl rectangle = counter cutout), `rim` (top of box, 34.5), `depth` (7), `material`, `drain` (default `true`: black 3.5" drain in the centre of the bowl floor; `false` hides it; `{ "diameter": 3.5, "position": [x, z], "material": "sink-drain" }` changes it). Any cabinet box under the bowl is cut down automatically to clear it, so `sinkBase` on the cabinet is optional. |
+| `sink` | `x0, x1, z0, z1` (bowl rectangle = counter cutout), `angle` (degrees, turns the bowl about its centre; positive turns the +x side toward +z, give the cutout the same `angle`), `rim` (top of box, 34.5), `depth` (7), `material`, `drain` (default `true`: black 3.5" drain in the centre of the bowl floor; `false` hides it; `{ "diameter": 3.5, "position": [x, z], "material": "sink-drain" }` changes it). Any cabinet box under the bowl is cut down automatically to clear it, so `sinkBase` on the cabinet is optional. |
 | `faucet` | `position: [x, y(counter top), z]`, `facing` = the direction the spout points, `material` |
 | `outlet` | `position: [x,y,z]` (centre, on the wall or tile face), `facing` = the direction the plate faces, `orientation: "horizontal"\|"vertical"` |
 | `rangetop` | `x0, x1, z0, z1` (footprint, usually matching a counter cutout), `top` (36), `facing` (the side with the knobs, toward the room), `burners` (default from width), `knobs`, `controls: "front"\|"top"`, `material` (stainless), `grateMaterial` (cast-iron) |
@@ -426,7 +435,7 @@ running east-west, z for walls running north-south.
   "glass": true, "glassMaterial": "clear-glass",     // doors: "panel": "solid" for a solid door
   "frame": { "width": 1.75, "material": "black-steel", "depth": 1.75 },   // drawn in the glass plane
   "mullions": { "vertical": [48], "horizontal": [68], "width": 1.25 },     // positions in a (along) and y; "muntins" also works
-  "jamb": "mcintyre-glacier-bar-liner",              // optional lining of the opening's sides
+  "jamb": "tile-white-4x4",                        // optional lining of the opening's sides
   "trim": { "material": "...", "width": 0.8125, "projection": 0.6 },       // optional casing on the room face
   "swing": "left" }                                  // doors: draws the swing arc on the floor ("left" = hinge at a0)
 ```
@@ -482,7 +491,9 @@ Prefer the `capture` and `pdf-snap` commands when you have no browser tool. They
 
 ## 7. Textures and materials
 
-Every material is registered in `textures/registry.json` by id. Jobs reference only ids.
+Generic materials are registered in `textures/registry.json` by id. **Job-specific colours and products
+(a client's paint colours, a named tile, a stone slab) go in the job's own `"materials"` section, never in
+the registry.** The registry is in the public repository; job files are not (section 7.1).
 
 | kind | how it is drawn | key fields |
 |---|---|---|
@@ -512,6 +523,7 @@ in the job's `"materials"` section. The registry is never changed, so every job 
 | `custom-rift` | rift cut / quartered wood (straight grain), same pattern as the white oak | `color`, `gloss`, `seed`, `grainContrast` |
 | `custom-plain` | plain sawn (flat sawn) wood with cathedral grain, two boards per panel width | `color`, `gloss`, `seed`, `grainContrast` |
 | `custom-metal` | hardware and other metal | `color`, `gloss` |
+| `custom-paint` | painted cabinets, walls, panels: any flat colour | `color`, `gloss` |
 
 Options:
 
@@ -533,6 +545,19 @@ Create them with the tool, which validates the values, or write them into job.js
 
 Then use the id anywhere a material id goes: `finishes`, a run's `finishes`, a hardware `material`, or a
 `box`. Job material ids must not reuse a registry id.
+
+**Full definitions.** When no base fits (a specific tile, stone, brick or patterned surface), write the whole
+material into the job's `"materials"` instead, with the same fields as a registry entry (section 7 table)
+and no `base`. Put the product or paint name in its `label` there. Only `image` materials must stay in the
+registry, because they need a file in `textures/`.
+
+```
+"materials": {
+  "wall-paint": { "base": "custom-paint", "color": "#b3a897", "gloss": 0.1, "label": "Walls, greige" },
+  "field-tile": { "kind": "procedural", "generator": "tile-grid", "label": "Field tile, 3 x 12, bronze",
+                  "params": { "base": "#8a6a4a", "grout": "#5a4a3a" }, "repeatInches": [12, 6], "roughness": 0.4 }
+}
+```
 
 Starting colours:
 
@@ -607,7 +632,7 @@ this file.
 
 ## 9. Current limits
 
-- Runs face the four compass directions only. Angled walls and runs are not supported. Counter tops can
+- Runs face the four compass directions or the four 45 degree diagonals. Other angles and angled walls are not supported. Counter tops can
   be any polygon (`outline`), and window openings can be polygons.
 - Boxes, walls and rectangle counters are axis-aligned. Ceilings can slope in one direction (no multi-plane
   vaults).

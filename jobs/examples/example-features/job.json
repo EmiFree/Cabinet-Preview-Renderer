@@ -7,7 +7,7 @@
       ["Perimeter & tall", "Custom rift, natural oak (#d8c3a0); flush base, 1/4\" reveal"],
       ["Uppers", "Same finish, light rail, under-cabinet LEDs, soffit flush with doors"],
       ["Island", "Plain sawn walnut, coffee stain; vertical slats; applied 4\" base; push latch"],
-      ["Tops", "Soapstone, honed (perimeter); Fantastico Onyx, polished (island, waterfall end)"],
+      ["Tops", "Soapstone, honed (perimeter); onyx, polished (island, waterfall end)"],
       ["Hardware", "Custom metal, satin brass: edge pulls, tabs, bars, finger grooves"],
       ["Walls", "Plain sawn walnut slat paneling; ridge-line window and steel door, black steel frames"]
     ],
@@ -131,7 +131,7 @@
   "counters": [
     { "id": "perimeter-top", "material": "soapstone-honed", "x0": 0, "x1": 144, "z0": 0, "z1": 25, "top": 36, "thickness": 1.5,
       "cutouts": [ { "x0": 30.5, "x1": 65.5, "z0": -1, "z1": 26 }, { "x0": 117, "x1": 141, "z0": 3.5, "z1": 20 } ] },
-    { "id": "island-top", "material": "fantastico-onyx-polished", "top": 36, "thickness": 1.5, "edge": "eased",
+    { "id": "island-top", "material": "onyx-polished", "top": 36, "thickness": 1.5, "edge": "eased",
       "outline": [[50.75, 70], [134, 70], [140, 84], [134, 98], [50.75, 98]],
       "waterfall": [4] }
   ],
@@ -146,7 +146,7 @@
                       "frame": { "width": 2.5, "material": "black-steel" },
                       "muntins": { "horizontal": [31, 57], "width": 1.25 } } ] },
     { "type": "ceiling", "id": "ceiling", "min": [-6, -6], "max": [210, 140], "height": 101, "slope": { "axis": "z", "rise": 24, "run": 140, "from": 0 } },
-    { "type": "box", "id": "backsplash", "material": "parker-olive-2x7", "min": [0, 36, 0], "max": [144, 54, 0.35] },
+    { "type": "box", "id": "backsplash", "material": "tile-olive-2x7", "min": [0, 36, 0], "max": [144, 54, 0.35] },
     { "type": "rangetop", "id": "rangetop", "x0": 30.5, "x1": 65.5, "z0": 1, "z1": 25, "top": 36, "facing": "S", "burners": 6 },
     { "type": "hood", "id": "hood", "x0": 30, "x1": 66, "z0": 0.35, "z1": 22, "bottom": 66, "top": 80, "shape": "tapered", "wall": "N",
       "band": { "height": 1.5, "material": "black-steel" }, "chimney": { "shape": "round", "diameter": 12, "to": 104 } },
