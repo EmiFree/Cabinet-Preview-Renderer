@@ -246,6 +246,7 @@ Top-level keys (only `runs`, `views` and `info.title` are really needed):
   "base": true,             // see "Bases" below; false = nothing under the boxes
   "finishes": { "cabinet": "plain-honey", "hardware": "black-matte" },  // optional: overrides job finishes for this run
   "soffit": { "to": 101, "flushWith": "doors" },   // optional drywall soffit from boxTop up to "to"
+  "rails": { "top": 0.75, "bottom": 0.75 },          // optional solid rails flush with the fronts, between the end panels; fronts start above / stop below them
   "items": [ ... ]
 }
 ```
@@ -290,7 +291,7 @@ Item types:
 
 | type | fields | meaning |
 |---|---|---|
-| `end-panel` | `width` (default 0.75), `style` (`shaker` default, `slab`, `slat`), `stile` (3), slat options | Finished end panel. Must be the first or last item. Its outer face is that end of the run. |
+| `end-panel` | `width` (default 0.75), `style` (`shaker` default, `slab`, `slat`), `stile` (3), slat options, `toFloor`, `edgeGrain` | Finished end panel. Must be the first or last item. Its outer face is that end of the run. `toFloor: true` runs the panel down to the floor, and the base (toe kick, band or moulding) then stops against its inside face. `edgeGrain: "vertical"` shows vertical grain on the panel's exposed front edge (the edge-banded edge). |
 | `blank` | `width`, `carcass` (true) | Box with no fronts. Use it for hidden corners, or `carcass:false` for an empty gap (appliance opening, open knee space). |
 | `filler` | `width` | A solid strip, flush with the door faces (scribe or filler strip). |
 | `cabinet` | `width`, `rows`, `inset`, `sinkBase`, `sinkDepth`, `carcass` | A cabinet with fronts. |

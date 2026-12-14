@@ -315,39 +315,57 @@
       const L = x;
       const leftExposed = items[0] && items[0].type === 'end-panel';
       const rightExposed = items.length && items[items.length - 1].type === 'end-panel';
+      // end panels with toFloor run down to the floor; the base then sits between them
+      const leftFloor = leftExposed && items[0].toFloor === true;
+      const rightFloor = rightExposed && items[items.length - 1].toFloor === true;
+      const inL = leftFloor ? placed[0].x1 : null, inR = rightFloor ? placed[placed.length - 1].x0 : null;
+      const clipL = v => inL === null ? v : inL, clipR = v => inR === null ? v : inR;
 
       // ----- base -----
       const bi = baseInfo;
       if (bi.type === 'recessed') {
         const bp = bi.bandProjection, tr = bi.toeRecess, th = bi.toeHeight;
-        const bx0 = leftExposed ? -bp : 0, bx1 = rightExposed ? L + bp : L;
-        B(g, bx0, bx1, th, BASE - 0.3, 0, depth + T + bp, H);
-        B(g, bx0 - (leftExposed ? 0.2 : 0), bx1 + (rightExposed ? 0.2 : 0), BASE - 0.3, BASE, 0, depth + T + bp + 0.2, H);
-        B(g, leftExposed ? tr : 0, rightExposed ? L - tr : L, 0, th, 0, depth + T - tr, lib.get(CF.toeKick));
+        const bx0 = clipL(leftExposed ? -bp : 0), bx1 = clipR(rightExposed ? L + bp : L);
+        // decorative band + its small cap only when there is a band (bandHeight 0 = plain recessed toe, no bead)
+        if (BASE - th > 0.3) {
+          B(g, bx0, bx1, th, BASE - 0.3, 0, depth + T + bp, H);
+          B(g, bx0 - (leftExposed && !leftFloor ? 0.2 : 0), bx1 + (rightExposed && !rightFloor ? 0.2 : 0), BASE - 0.3, BASE, 0, depth + T + bp + 0.2, H);
+        }
+        // toe kicks always run their grain the long way (horizontal)
+        B(g, clipL(leftExposed ? tr : 0), clipR(rightExposed ? L - tr : L), 0, th, 0, depth + T - tr, lib.get(CF.toeKick, 'h'));
       } else if (bi.type === 'flush') {
         // base board flush with the door faces, with a recessed shadow reveal above it
-        B(g, 0, L, 0, bi.h, 0, depth + T, H);
-        B(g, leftExposed ? bi.recess : 0, rightExposed ? L - bi.recess : L, bi.h, BASE, 0, depth + T - bi.recess, lib.get(CF.toeKick));
+        B(g, clipL(0), clipR(L), 0, bi.h, 0, depth + T, H);
+        B(g, clipL(leftExposed ? bi.recess : 0), clipR(rightExposed ? L - bi.recess : L), bi.h, BASE, 0, depth + T - bi.recess, lib.get(CF.toeKick, 'h'));
       } else if (bi.type === 'applied') {
         // base moulding applied in front of the door plane, wrapping exposed ends
         const p = bi.projection;
         // board below, cap moulding on top (stacked, not overlapping, so their top faces never z-fight)
-        B(g, leftExposed ? -p : 0, rightExposed ? L + p : L, 0, bi.h - 0.5, 0, depth + T + p, H);
-        B(g, leftExposed ? -p - 0.15 : 0, rightExposed ? L + p + 0.15 : L, bi.h - 0.5, bi.h, 0, depth + T + p + 0.15, H);
-        B(g, 0, L, bi.h, BASE, 0, depth + T - 0.25, lib.get(CF.toeKick));
+        B(g, clipL(leftExposed ? -p : 0), clipR(rightExposed ? L + p : L), 0, bi.h - 0.5, 0, depth + T + p, H);
+        B(g, clipL(leftExposed ? -p - 0.15 : 0), clipR(rightExposed ? L + p + 0.15 : L), bi.h - 0.5, bi.h, 0, depth + T + p + 0.15, H);
+        B(g, clipL(0), clipR(L), bi.h, BASE, 0, depth + T - 0.25, lib.get(CF.toeKick, 'h'));
       }
+
+      // ----- rails: solid strips flush with the fronts, between end panels (rails: { top, bottom } in inches) -----
+      const rails = run.rails || {}, railTop = rails.top || 0, railBottom = rails.bottom || 0;
+      const rx0 = leftExposed ? placed[0].x1 : 0, rx1 = rightExposed ? placed[placed.length - 1].x0 : L;
+      if (railBottom > 0) B(g, rx0, rx1, BASE, BASE + railBottom, depth, depth + T, H);
+      if (railTop > 0) B(g, rx0, rx1, boxTop - railTop, boxTop, depth, depth + T, H);
 
       // ----- items -----
       for (const p of placed) {
         const it = p.it, w = p.x1 - p.x0;
         if (it.type === 'end-panel') {
           const isLeft = p.x0 === 0;
-          const ph = boxTop - BASE;
+          const py0 = it.toFloor === true ? 0 : BASE;
+          const ph = boxTop - py0;
           const panel = it.style === 'slat' ? slats(depth + T, ph, it) : it.style === 'slab' ? slab(depth + T, ph, it.beadRoute, it.grain) : shaker(depth + T, ph, it.stile ?? 3, it.beadRoute);
           panel.rotation.y = isLeft ? -Math.PI / 2 : Math.PI / 2;
-          panel.position.set(isLeft ? p.x0 + w : p.x0, BASE, isLeft ? 0 : depth + T);
-          if (w > T) B(g, isLeft ? p.x0 + T : p.x0, isLeft ? p.x1 : p.x1 - T, BASE, boxTop, 0, depth + T, V);
+          panel.position.set(isLeft ? p.x0 + w : p.x0, py0, isLeft ? 0 : depth + T);
+          if (w > T) B(g, isLeft ? p.x0 + T : p.x0, isLeft ? p.x1 : p.x1 - T, py0, boxTop, 0, depth + T, V);
           g.add(panel);
+          // edgeGrain 'vertical': the exposed front edge (where edge banding goes) shows grain running up
+          if (it.edgeGrain === 'vertical') B(g, p.x0, p.x1, py0, boxTop, depth + T - 0.05, depth + T + 0.01, V);
           continue;
         }
         if (it.type === 'filler') { B(g, p.x0, p.x1, BASE, boxTop, 0, depth + T, V); continue; }
@@ -366,7 +384,7 @@
         }
         if (it.type !== 'cabinet') continue;
         const lInset = it.inset?.[0] ?? D.reveal / 2, rInset = it.inset?.[1] ?? D.reveal / 2;
-        layoutRows(g, it.rows, p.x0 + lInset, p.x1 - rInset, BASE + D.frontMargin, boxTop - D.frontMargin, depth, `run ${run.id} item ${it.id || it.label || ''}`);
+        layoutRows(g, it.rows, p.x0 + lInset, p.x1 - rInset, BASE + railBottom + D.frontMargin, boxTop - railTop - D.frontMargin, depth, `run ${run.id} item ${it.id || it.label || ''}`);
       }
 
       // ----- light rail / under-cabinet LEDs (wall runs) -----
@@ -511,6 +529,29 @@
             const curve = new THREE.CatmullRomCurve3([[0, 9, 0], [0, 13, 0], [0, 15.2, 1.5], [0, 15, 4.5], [0, 13, 6.2], [0, 11.5, 6.4]].map((v) => new THREE.Vector3(...v)));
             const neck = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.45, 16), m); neck.castShadow = true; g.add(neck);
             const lev = cyl(0.18, 3, m, 12); lev.position.set(1.5, 6.5, 0); lev.rotation.z = Math.PI / 2.3; g.add(lev);
+            g.position.set(...o.position); g.rotation.y = faceRot[o.facing || 'S']; scene.add(g);
+            break;
+          }
+          case 'toilet': {
+            // close-coupled elongated toilet. position = [x centre, floor y, z of the wall face behind it];
+            // facing = the direction the bowl points (into the room). Lid shown closed.
+            const m = lib.get(o.material || 'porcelain-white'), g = new THREE.Group();
+            const mesh = (geo) => { const x = new THREE.Mesh(geo, m); x.castShadow = true; x.receiveShadow = true; g.add(x); return x; };
+            const TW = o.tankWidth ?? 19.5, TT = o.tankTop ?? 30, RIM = o.rimHeight ?? 15.5, gap = 0.5;
+            const bz = gap + 8 + 10;                       // bowl centre: tank depth 8 + half the elongated bowl
+            const ped = new THREE.CylinderGeometry(4.1, 4.9, RIM - 6, 40); ped.scale(1, 1, 1.55);
+            mesh(ped).position.set(0, (RIM - 6) / 2, bz - 1.5);
+            const bowl = new THREE.SphereGeometry(7.4, 48, 20, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); bowl.scale(1, 0.85, 1.38);
+            mesh(bowl).position.set(0, RIM, bz);
+            const seat = new THREE.TorusGeometry(6.4, 1.0, 14, 56); seat.rotateX(Math.PI / 2); seat.scale(1, 0.6, 1.36);
+            mesh(seat).position.set(0, RIM + 0.6, bz);
+            const lid = new THREE.CylinderGeometry(7.5, 7.5, 0.7, 56); lid.scale(1, 1, 1.36);
+            mesh(lid).position.set(0, RIM + 1.55, bz);
+            B(g, -4.5, 4.5, RIM - 7, RIM + 0.5, gap + 1, gap + 10, m);                 // neck between bowl and tank
+            B(g, -TW / 2, TW / 2, RIM + 0.5, TT - 1, gap, gap + 8, m);                 // tank
+            B(g, -TW / 2 - 0.3, TW / 2 + 0.3, TT - 1, TT, gap - 0.2, gap + 8.4, m);   // tank lid
+            const hm = lib.get(o.handleMaterial || 'satin-nickel');
+            const h = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.5, 0.4), hm); h.position.set(-TW / 2 + 2.4, TT - 3, gap + 8.25); g.add(h);
             g.position.set(...o.position); g.rotation.y = faceRot[o.facing || 'S']; scene.add(g);
             break;
           }

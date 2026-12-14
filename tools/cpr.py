@@ -55,7 +55,7 @@ def rect_corners(k):
     return [(round(cx + dx * c - dz * s_, 3), round(cz + dx * s_ + dz * c, 3)) for dx, dz in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))]
 ITEM_TYPES = {"cabinet", "blank", "end-panel", "filler"}
 OBJECT_TYPES = {"box", "wall", "sink", "faucet", "outlet", "tube-shelving", "rangetop", "hood", "ceiling",
-                "led-strip", "shelf", "leg", "paneling"}
+                "led-strip", "shelf", "leg", "paneling", "toilet"}
 MATERIAL_KINDS = {"procedural", "image", "color", "metal", "glass", "sky"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 # procedural texture generators defined in engine/textures.js (GENERATORS); keep in sync when adding one
@@ -439,6 +439,11 @@ def validate_job(job, reg):
         depth = run.get("depth", 12 if mount == "wall" else 24)
         bottom_front = run_front_bottom(run, defaults)
         rtop = run.get("boxTop", (bottom_front + 30) if mount == "wall" else box_top)
+        rails = run.get("rails") or {}
+        if not isinstance(rails, dict) or any(not num(rails.get(k, 0)) or rails.get(k, 0) < 0 for k in ("top", "bottom")):
+            errors.append(f'{where}: rails must be {{"top": inches, "bottom": inches}}')
+            rails = {}
+        rail_b, rail_t = rails.get("bottom", 0), rails.get("top", 0)
         if isinstance(so, dict) and num(so.get("to")) and so["to"] <= rtop:
             errors.append(f"{where}: soffit.to ({so['to']}) must be above the cabinet top ({rtop})")
         if rtop <= bottom_front:
@@ -465,13 +470,13 @@ def validate_job(job, reg):
             if t == "end-panel" and it.get("style", "shaker") not in ("shaker", "slab", "slat"):
                 errors.append(f"{iw}: end-panel style must be shaker, slab or slat")
             if t == "cabinet":
-                check_rows(it.get("rows"), rtop - bottom_front - 2 * margin, iw)
+                check_rows(it.get("rows"), rtop - rail_t - bottom_front - rail_b - 2 * margin, iw)
             items_out.append({"index": ii, "type": t, "id": it.get("id"), "label": it.get("label"), "width": w,
                               "from": P(s, 0), "to": P(s + w, 0)})
             s += w
         report["runs"].append({
             "id": run.get("id"), "facing": run.get("facing"), "mount": mount, "length": round(s, 3), "depth": depth,
-            "frontsFrom": round(bottom_front, 3), "boxTop": rtop,
+            "frontsFrom": round(bottom_front + rail_b, 3), "boxTop": round(rtop - rail_t, 3),
             "backLeft": P(0, 0), "backRight": P(s, 0), "frontLeft": P(0, depth + T), "frontRight": P(s, depth + T),
             "items": items_out,
         })
@@ -558,7 +563,7 @@ def validate_job(job, reg):
                         errors.append(f"{where}: openings need {', '.join(need)} (a = along the wall), or a shape polygon")
                 if op.get("swing") not in (None, "left", "right"):
                     errors.append(f'{where}: door swing must be "left" or "right"')
-        if t in ("faucet", "outlet"):
+        if t in ("faucet", "outlet", "toilet"):
             if not is_pt(ob.get("position"), 3):
                 errors.append(f"{where}: position must be [x, y, z]")
             if ob.get("facing", "S") not in (OBJ_FACINGS if t == "faucet" else FACINGS):
