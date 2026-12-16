@@ -209,6 +209,7 @@ Top-level keys (only `runs`, `views` and `info.title` are really needed):
     "notShown": ["Hardware style TBD"],              // what the render leaves out or guesses
     "notes": "Scaled from 1/2\" plan, +/- 1/2\"."    // for people and future agents; not drawn
   },
+  "renderStyle": "classic",                          // "classic" (default) or "realistic"; see "Render styles" below
   "materials": {                                     // optional: custom-coloured materials for this job (section 7.1)
     "sage-rift": { "base": "custom-rift", "color": "#7d8b6a", "gloss": 0.3 }
   },
@@ -228,12 +229,58 @@ Top-level keys (only `runs`, `views` and `info.title` are really needed):
   "runs": [ /* section 5.1 */ ],
   "counters": [ /* section 5.2 */ ],
   "objects": [ /* section 5.3 */ ],
-  "floor": { "material": "floor-neutral", "center": [x, 0, z], "size": 600, "visible": true },
-  "lighting": { "exposure": 0.72, "sunFrom": [-1, 1.4, -0.4] },   // sunFrom = direction toward the sun
+  "floor": { "material": "floor-neutral", "visible": true },   // stops at the walls; see "Floor, ceiling and sky" below
+  "ceilings": false,                                 // default; true = draw the job's ceiling objects
+  "lighting": { "exposure": 0.72, "sunFrom": [-1, 1.4, -0.4], "sky": "sky-ocean-clouds" },   // sunFrom = direction toward the sun; sky is optional
   "views": [ /* section 5.4 */ ],
   "captureNames": { "<view id>": "File Name.png" }  // optional PNG names for capture
 }
 ```
+
+**Render styles**
+
+Ask for one by name: "classic render" or "realistic render". Use classic unless the user asks for realistic.
+
+- **`"classic"`** (default): generated wood, stone and tile textures in any colour, flat paint, smooth metal, plain
+  studio light. Best for matching a given stain or paint colour.
+- **`"realistic"`**: turns on the sky (`sky-ocean-clouds`, exposure 0.85), soft shadows and room reflections, and gives
+  `stainless` brush lines and `drywall-paint`, `pony-wall-paint` and `ceiling-paint` a roller texture. Anything set in
+  `lighting` still wins (`"sky": false` = no sky). Cabinet, counter and tile materials are still the job's choice, so in a
+  realistic render pick scanned or photo-based ones, and don't mix generated wood or tile with them:
+
+  | surface | use |
+  |---|---|
+  | rift white oak | `ph-oak-veneer-02` |
+  | plain sawn walnut | `ph-walnut-veneer` |
+  | plain sawn maple | `ph-cherry-veneer` (recoloured to maple) |
+  | painted cabinets | `custom-cabinet-paint` with the job's colour |
+  | painted walls | `custom-wall-paint` with the job's colour |
+  | stainless | `stainless` or `stainless-brushed` |
+  | brass, nickel, bronze pulls | `custom-brushed-metal` with the colour (`custom-metal` for polished) |
+  | marble | `acg-marble-012` |
+  | white tile, granite floor, slat wall | `ph-long-white-tiles`, `ph-granite-tile`, `ph-synthetic-wood` |
+
+  Other woods, stones and tiles: search Poly Haven with `tools/polyhaven.py`. The wood colours were matched by eye.
+
+**Floor, ceiling and sky**
+
+- **Floor:** it ends at the outside of the walls. A side with no wall ends where the side walls end, or 60"
+  past the cabinets when there are no side walls. `center` and `size` only apply when the job has no walls, or
+  with `"extend": true`. `"bounds": { "x0", "x1", "z0", "z1" }` sets the rectangle by hand.
+- **Ceilings are off by default.** `ceiling` objects are only drawn when the job has `"ceilings": true`.
+- **Windows** have nothing behind the glass: they show the sky picture, or the page background without one.
+- **Soft shadows** (on in the realistic style): corners, gaps and the space under overhangs get darker because less sky or room light
+  reaches them. `lighting.softShadows`: `false` turns them off, a number sets the strength (1 = normal).
+- **Room reflections** (on in the realistic style): shiny surfaces reflect a 360 degree snapshot of the room taken when the page opens.
+  Walls land about where they should; objects in the middle of the room are approximate. `lighting.roomReflections: false`
+  goes back to reflecting only the sky or light box.
+- **Phones:** touch screens get fewer shadow samples and 1024 px textures, and drop the soft shadows while the view moves if
+  it runs slowly. Test on a computer with `&lite=1`. `build` embeds smaller WebP copies of photo textures
+  (kept in `work/web-textures`); screenshots and the local viewer keep the full-size ones.
+- **Sky:** `lighting.sky` names a registry entry of kind `sky`. The picture lights the room, shows in reflections
+  and is the background. It is turned so its sun matches the compass direction of `sunFrom`, and the sun's height
+  comes from the picture. Optional: `skyIntensity` (brightness of its light, default from the registry) and
+  `skyTint` (0 = neutral light, 1 = full sky colour, default 0.4).
 
 ### 5.1 Runs and items
 
@@ -420,7 +467,7 @@ fronts.
 | `outlet` | `position: [x,y,z]` (centre, on the wall or tile face), `facing` = the direction the plate faces, `orientation: "horizontal"\|"vertical"` |
 | `rangetop` | `x0, x1, z0, z1` (footprint, usually matching a counter cutout), `top` (36), `facing` (the side with the knobs, toward the room), `burners` (default from width), `knobs`, `controls: "front"\|"top"`, `material` (stainless), `grateMaterial` (cast-iron) |
 | `hood` | `x0, x1, z0, z1` (footprint), `bottom`, `top` (heights of the hood body), `wall` (`N/S/E/W`, the side against the wall), `shape: "box"\|"tapered"`, `band: { height, material }` (accent band at the bottom), `chimney: { shape: "round"\|"square", diameter or width/depth, to: <ceiling height> }`, `material` |
-| `ceiling` | `min: [x, z]`, `max: [x, z]`, `height`, optional `slope: { axis: "x"\|"z", rise, run, from }` (height grows by rise/run per inch from `from`). **Cutaway by design:** the ceiling is visible from inside the room but disappears when the camera is above it, so overviews and orbiting from above still see into the room. It never casts shadows. `"hiddenFromAbove": false` makes it solid from above too (this blocks overview cameras). |
+| `ceiling` | Only drawn with `"ceilings": true` in the job. `min: [x, z]`, `max: [x, z]`, `height`, optional `slope: { axis: "x"\|"z", rise, run, from }` (height grows by rise/run per inch from `from`). **Cutaway by design:** the ceiling is visible from inside the room but disappears when the camera is above it, so overviews and orbiting from above still see into the room. It never casts shadows. `"hiddenFromAbove": false` makes it solid from above too (this blocks overview cameras). |
 | `paneling` | `min`, `max` (a thin box on the wall face), `facing` (toward the room), `material`, `slatWidth`, `gap`, `depth`. Vertical slat wall paneling. |
 | `shelf` | `x0, x1, z0, z1`, `y` (top of shelf), `thickness` (1), `cornerRadius`, `material` |
 | `leg` | `position: [x, z]`, `height`, `size` (4), `shape: "square"\|"round"`, `y0` (0), `material` |
@@ -499,11 +546,11 @@ the registry.** The registry is in the public repository; job files are not (sec
 | kind | how it is drawn | key fields |
 |---|---|---|
 | `procedural` | generated in the browser by a function in `engine/textures.js` (`GENERATORS`) | `generator` (`wood-rift` = rift / quarter sawn straight grain, `wood-plain` = plain / flat sawn cathedral grain, `stone`, `tile-grid`, `plank-offset`), `params`, `repeatInches`. `stone` params: `base`, `mottle` [r,g,b], `mottleSpread`, `vein` [r,g,b], `veinAlpha` [min,max], `veins`, `veinWidth`, `blur` (see soapstone and onyx in the registry). |
-| `image` | an image file inside `textures/` | `file` (path relative to `textures/`), `repeatInches` |
+| `image` | an image file inside `textures/` | `file` (path relative to `textures/`), `repeatInches`; optional `normal` (OpenGL normal map), `rough` (roughness map), `normalStrength` (default 1), `contrast` (default 1; 2-3 makes faint grain stand out), `tint` ([red, green, blue] multipliers to brighten or shift the colour, 1 = unchanged), `grain: "h"` (grain runs sideways in the picture). Poly Haven textures (`tools/polyhaven.py`) use ids starting `ph-`, files in `textures/polyhaven/files/`. |
 | `color` | flat colour | `color` |
 | `metal` | metallic colour | `color`, `roughness` |
 | `glass` | transparent | `color`, `opacity` |
-| `sky` | unlit colour (window daylight) | `color` |
+| `sky` | 360 degree sky picture for `lighting.sky`, not a surface material | `file` (2:1 equirectangular .webp/.jpg/.png in `textures/sky/`; 4096 x 2048 is a good size), `sun` [u, v] (where the sun is in the picture, 0-1 from the top left), `intensity` |
 
 All kinds also take `label`, `category` and `roughness` (0 = shiny, 1 = matte). Colours are normal sRGB
 hex values, as you would pick them from a swatch.
@@ -525,6 +572,11 @@ in the job's `"materials"` section. The registry is never changed, so every job 
 | `custom-plain` | plain sawn (flat sawn) wood with cathedral grain, two boards per panel width | `color`, `gloss`, `seed`, `grainContrast` |
 | `custom-metal` | hardware and other metal | `color`, `gloss` |
 | `custom-paint` | painted cabinets, walls, panels: any flat colour | `color`, `gloss` |
+| `custom-brushed-metal` | brushed brass, nickel, etc.: real brush lines in any colour; they run lengthwise on round pulls and handles | `color` |
+| `custom-wall-paint` | painted walls, soffits, ceilings: same exact colour, plus a light roller texture from a real scan | `color`, `gloss` |
+| `custom-cabinet-paint` | sprayed painted cabinets and millwork: nearly smooth, a little more sheen; never use the wall paint on cabinets | `color`, `gloss` |
+
+`color` and `metal` registry entries may also have `normal`, `rough`, `normalStrength` and `repeatInches`: relief or sheen from a picture while the colour stays exactly as set. For stainless with visible brush lines use `stainless-brushed` (brushed sideways); plain `stainless` stays smooth.
 
 Options:
 
@@ -655,6 +707,7 @@ this file.
 | `python was not found` / Microsoft Store opens (Windows) | Use `run.cmd`, which uses the bundled runtime. Do not call bare `python`. |
 | `No Chrome, Edge or Chromium found` | Install one, pass `--browser "<path>"`, or set the `CPR_BROWSER` environment variable. Or use `serve` with your own browser tool (section 6). |
 | `Timed out waiting for the page` | Check `doctor`. If `vendor/` is missing, the pages fall back to the internet CDN: run `vendor` while online. Retry with `--timeout 300` for very large scenes. |
+| `capture` says the graphics card failed | It then draws on the processor: slower, at idle priority and on half the cores. `CPR_GPU=0` forces this. |
 | HTML file shows `THREE is not defined` | It was built with `--cdn` and opened without internet. Rebuild with `build <job>` (three.js inside). |
 | A camera shows only a wall | It is outside the room, or inside a cabinet. Check its dot on `plan <job>` and move it into the room. |
 | Fronts look wrong in a nested layout | `validate` warns when rows or columns don't add up. Check that every column has rows, and that only one row per level uses "fill" when the others are fixed. |

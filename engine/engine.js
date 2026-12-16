@@ -84,7 +84,14 @@
       parent.add(mesh);
       return mesh;
     }
-    const cyl = (r, len, m, seg) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg || 16), m); c.castShadow = true; return c; };
+    const cyl = (r, len, m, seg) => {
+      const geo = new THREE.CylinderGeometry(r, r, len, seg || 16);
+      if (m.userData.brushed) {   // brush lines run along the bar, at true size, instead of around it
+        const uv = geo.attributes.uv, rep = m.userData.repeat;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * len / rep[0], uv.getX(i) * 2 * Math.PI * r / rep[1]);
+      }
+      const c = new THREE.Mesh(geo, m); c.castShadow = true; return c;
+    };
     // Scale extrude/shape UVs (which are in inches) to the material's repeat size.
     function scaleUV(geo, m) {
       const rep = m.userData.repeat || [24, 24], uv = geo.attributes.uv;
@@ -571,7 +578,7 @@
           case 'tube-shelving': buildShelving(o); break;
           case 'rangetop': buildRangetop(o); break;
           case 'hood': buildHood(o); break;
-          case 'ceiling': buildCeiling(o); break;
+          case 'ceiling': if (job.ceilings === true) buildCeiling(o); break;   // off unless the job sets "ceilings": true
           case 'led-strip': ledStrip(scene, o.from, o.to, o, o.facing || 'down'); break;
           case 'shelf': buildShelf(o); break;
           case 'leg': buildLeg(o); break;
@@ -640,8 +647,7 @@
           box(op.a0, op.a1, op.y0, op.y1, gd - 0.875, gd + 0.875, lib.get(op.panelMaterial || (op.frame && op.frame.material) || 'black-steel'));
         } else if (op.glass !== false) {
           if (op.shape) polyGlass(); else box(op.a0, op.a1, op.y0, op.y1, gd - 0.1, gd + 0.1, lib.get(op.glassMaterial || 'clear-glass'));
-          const sd = fOut - dir * 25;
-          box(op.a0 - 20, op.a1 + 20, op.y0 - 20, op.y1 + 20, sd, sd - dir * 1, lib.get('window-sky'));
+          // nothing is placed behind the glass: windows show the sky or the page background
         }
         if (op.jamb) {
           const jm = lib.get(op.jamb), j = 0.4;
@@ -913,8 +919,14 @@
     const c = bb.isEmpty() ? new THREE.Vector3() : bb.getCenter(new THREE.Vector3());
     const size = bb.isEmpty() ? new THREE.Vector3(200, 100, 200) : bb.getSize(new THREE.Vector3());
     const reach = Math.max(150, Math.max(size.x, size.z) * 0.75 + 30);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xa59e90, 0.3));
-    const sunDir = job.lighting?.sunFrom || [-1, 1.4, -0.4];
+    // With a sky picture (lighting.sky) the picture itself is the soft light, so the stand-in hemisphere and fill lights are left out.
+    const sky = job.lighting?.sky ? lib.defs[job.lighting.sky] : null;
+    if (!sky) scene.add(new THREE.HemisphereLight(0xffffff, 0xa59e90, 0.3));
+    let sunDir = job.lighting?.sunFrom || [-1, 1.4, -0.4];
+    if (sky && sky.sun) {   // keep the job's compass direction, take the height from the sun in the picture
+      const el = (0.5 - sky.sun[1]) * Math.PI, hl = Math.hypot(sunDir[0], sunDir[2]) || 1;
+      sunDir = [(sunDir[0] / hl) * Math.cos(el) * 1.6, Math.sin(el) * 1.6, (sunDir[2] / hl) * Math.cos(el) * 1.6];
+    }
     const sun = new THREE.DirectionalLight(0xfff3e2, job.lighting?.sun ?? 1.1);
     const dist = Math.max(160, reach * 1.2);
     sun.position.set(c.x + sunDir[0] * dist, sunDir[1] * dist, c.z + sunDir[2] * dist);
@@ -924,14 +936,29 @@
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.4;
     scene.add(sun, sun.target);
     const fill = new THREE.DirectionalLight(0xeef2ff, 0.35);
-    fill.position.set(c.x - 200, 90, c.z + 160); scene.add(fill);
+    fill.position.set(c.x - 200, 90, c.z + 160); if (!sky) scene.add(fill);
 
     // ---------- floor ----------
     const fl = job.floor || {};
     if (fl.visible !== false) {
-      const fsize = fl.size || Math.max(600, Math.max(size.x, size.z) * 3);
-      const f = new THREE.Mesh(new THREE.PlaneGeometry(fsize, fsize), lib.get(fl.material || 'floor-neutral'));
-      f.rotation.x = -Math.PI / 2; f.position.set(...(fl.center || [c.x, 0, c.z])); f.receiveShadow = true; scene.add(f);
+      // The floor stops at the outside of the walls. On a side with no wall it stops where the side walls end,
+      // or OPEN inches past the cabinets when there are no side walls. No walls at all, or "extend": true: one big square.
+      const OPEN = 60, walls = (job.objects || []).filter((o) => o.type === 'wall' && o.min && o.max);
+      const fsize = fl.size || Math.max(600, Math.max(size.x, size.z) * 3), fc = fl.center || [c.x, 0, c.z];
+      let r = { x0: fc[0] - fsize / 2, x1: fc[0] + fsize / 2, z0: fc[2] - fsize / 2, z1: fc[2] + fsize / 2 };
+      if (fl.bounds) r = fl.bounds;
+      else if (walls.length && !fl.extend) {
+        r = { x0: bb.min.x, x1: bb.max.x, z0: bb.min.z, z1: bb.max.z };
+        for (const [ax, i] of [['x', 0], ['z', 2]]) {
+          const runsAlong = (w) => Math.abs(w.max[i] - w.min[i]) > Math.abs(w.max[2 - i] - w.min[2 - i]);
+          if (walls.some(runsAlong)) continue;
+          const lo = Math.min(...walls.map((w) => Math.min(w.min[i], w.max[i]))), hi = Math.max(...walls.map((w) => Math.max(w.min[i], w.max[i])));
+          if (r[ax + '0'] < lo - 1) r[ax + '0'] -= OPEN;
+          if (r[ax + '1'] > hi + 1) r[ax + '1'] += OPEN;
+        }
+      }
+      const f = B(scene, r.x0, r.x1, -0.5, 0, r.z0, r.z1, lib.get(fl.material || 'floor-neutral'));   // a box, so tiles and boards are drawn at real size
+      if (f) f.castShadow = false;
     }
 
     // ---------- automatic views (overview + one per compass direction), used when job.views is missing or job.autoViews is true ----------
@@ -955,5 +982,188 @@
     }
 
     return { scene, warnings, runs: runInfo, autoViews };
+  };
+})();
+
+// ---------- soft shadows ----------
+// Sky and room light reaches every surface equally unless something works out what blocks it. This pass looks at the
+// depth of the picture around each point and darkens only that soft light in corners, gaps and under overhangs;
+// direct sun and lamps are left alone. On in the realistic style; "lighting": { "softShadows": false } turns it off, a number sets the strength (1 = normal).
+(function () {
+  window.CPR = window.CPR || {};
+  CPR.createSoftShadows = function (renderer, scene, opts) {
+    if (!renderer.capabilities.isWebGL2) return null;
+    const open = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); open.needsUpdate = true;   // "nothing blocked" until the first update
+    const shared = { cprAO: { value: open }, cprAORes: { value: new THREE.Vector2(1, 1) }, cprAOAmt: { value: 1 } };
+    const seen = new Set();
+    scene.traverse((o) => {
+      for (const m of [].concat(o.material || [])) {
+        if (!m.isMeshStandardMaterial || m.transparent || seen.has(m)) continue;
+        seen.add(m);
+        const prev = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null, key = m.customProgramCacheKey();
+        m.onBeforeCompile = (shader, r) => {
+          if (prev) prev(shader, r);
+          Object.assign(shader.uniforms, shared);
+          shader.fragmentShader = 'uniform sampler2D cprAO;\nuniform vec2 cprAORes;\nuniform float cprAOAmt;\n' + shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+            float cprOpen = mix(1.0, texture2D(cprAO, gl_FragCoord.xy / cprAORes).r, cprAOAmt);
+            reflectedLight.indirectDiffuse *= cprOpen;
+            reflectedLight.indirectSpecular *= mix(1.0, cprOpen, 0.8);`);
+        };
+        m.customProgramCacheKey = () => 'cpr-soft|' + key;
+        m.needsUpdate = true;
+      }
+    });
+
+    const rt = (depth) => {
+      const t = new THREE.WebGLRenderTarget(1, 1, { minFilter: depth ? THREE.NearestFilter : THREE.LinearFilter, magFilter: depth ? THREE.NearestFilter : THREE.LinearFilter });
+      if (depth) { t.depthTexture = new THREE.DepthTexture(1, 1); t.depthTexture.type = THREE.UnsignedIntType; }
+      return t;
+    };
+    const geoT = rt(true), aoT = rt(false), outT = rt(false);
+    const normals = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }); normals.toneMapped = false;
+    const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+    const common = `
+      varying vec2 vUv; uniform sampler2D tDepth, tNormal; uniform mat4 proj, projInv; uniform vec2 px;
+      vec3 viewPos(vec2 uv){ vec4 p = projInv * vec4(vec3(uv, texture2D(tDepth, uv).r) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }`;
+    const uni = { tDepth: { value: geoT.depthTexture }, tNormal: { value: geoT.texture }, proj: { value: new THREE.Matrix4() }, projInv: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() } };
+    const aoM = new THREE.ShaderMaterial({
+      uniforms: { ...uni, radius: { value: opts.radius || 26 }, strength: { value: opts.strength ?? 1 } }, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false,
+      defines: { N: opts.samples || 20 },
+      fragmentShader: common + `
+      uniform float radius, strength;
+      void main(){
+        if (texture2D(tDepth, vUv).r >= 1.0) { gl_FragColor = vec4(1.0); return; }
+        vec3 P = viewPos(vUv), n = normalize(texture2D(tNormal, vUv).xyz * 2.0 - 1.0);
+        vec3 t = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0))), b = cross(n, t);
+        float spin = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float jit = fract(spin * 7.31), bias = 0.06 + 0.0012 * -P.z, hid = 0.0;
+        P += n * bias;
+        for (int i = 0; i < N; i++) {
+          float u = (float(i) + 0.5) / float(N), a = float(i) * 2.3999632 + spin;
+          vec3 d = t * (cos(a) * sqrt(u)) + b * (sin(a) * sqrt(u)) + n * sqrt(1.0 - u);          // cosine weighted: grazing light counts less
+          float k = fract(float(i) * 0.618034 + jit), r = radius * mix(0.02, 1.0, k * k);
+          vec3 s = P + d * r; vec4 c = proj * vec4(s, 1.0); vec2 uv = c.xy / c.w * 0.5 + 0.5;
+          if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) continue;
+          float gap = viewPos(uv).z - s.z;                                                       // > 0: something sits in front of the sample
+          if (gap > bias) hid += 1.0 - smoothstep(r * 1.5 + 1.0, r * 4.0 + 3.0, gap);              // far in front = unrelated object
+        }
+        gl_FragColor = vec4(vec3(pow(1.0 - hid / float(N), 1.35 * strength)), 1.0);
+      }` });
+    const blM = new THREE.ShaderMaterial({
+      uniforms: { ...uni, tAO: { value: aoT.texture } }, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false,
+      defines: { R: opts.blur || 3 },
+      fragmentShader: common + `
+      uniform sampler2D tAO;
+      void main(){
+        vec3 P = viewPos(vUv), n = texture2D(tNormal, vUv).xyz * 2.0 - 1.0; float sum = 0.0, w = 0.0;
+        for (int y = -R; y <= R; y++) for (int x = -R; x <= R; x++) {
+          vec2 uv = vUv + vec2(float(x), float(y)) * px;
+          float off = abs(dot(viewPos(uv) - P, n));                                              // stay on the same flat surface
+          float k = exp(-float(x * x + y * y) / 9.0) * exp(-off * 3.0) * pow(max(dot(n, texture2D(tNormal, uv).xyz * 2.0 - 1.0), 0.0), 8.0) + 1e-5;
+          sum += texture2D(tAO, uv).r * k; w += k;
+        }
+        gl_FragColor = vec4(vec3(sum / w), 1.0);
+      }` });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false;
+    const qs = new THREE.Scene(); qs.add(quad); const qc = new THREE.Camera();
+    const hide = []; scene.traverse((o) => { if (o.isMesh && [].concat(o.material).some((m) => m.transparent || m.depthWrite === false)) hide.push(o); });
+    const size = new THREE.Vector2(), last = new THREE.Matrix4(), lastP = new THREE.Matrix4(); let lastKey = '';
+
+    return {
+      amount: shared.cprAOAmt,   // 0..1, lets a slow phone fade the effect out while the view moves
+      // Call just before drawing the scene. Does nothing while the camera stands still.
+      update(camera) {
+        renderer.getDrawingBufferSize(size); shared.cprAORes.value.copy(size);
+        const f = opts.full ? 1 : 1 / renderer.getPixelRatio(), w = Math.max(1, Math.round(size.x * f)), h = Math.max(1, Math.round(size.y * f)), key = w + 'x' + h;
+        camera.updateMatrixWorld();
+        if (key === lastKey && last.equals(camera.matrixWorld) && lastP.equals(camera.projectionMatrix)) return;
+        if (key !== lastKey) [geoT, aoT, outT].forEach((t) => t.setSize(w, h));
+        lastKey = key; last.copy(camera.matrixWorld); lastP.copy(camera.projectionMatrix);
+        uni.proj.value.copy(camera.projectionMatrix); uni.projInv.value.copy(camera.projectionMatrixInverse); uni.px.value.set(1 / w, 1 / h);
+        const bg = scene.background, was = hide.map((o) => o.visible);
+        hide.forEach((o) => { o.visible = false; }); scene.background = null; scene.overrideMaterial = normals;
+        renderer.setRenderTarget(geoT); renderer.clear(); renderer.render(scene, camera);
+        scene.overrideMaterial = null; scene.background = bg; hide.forEach((o, i) => { o.visible = was[i]; });
+        quad.material = aoM; renderer.setRenderTarget(aoT); renderer.render(qs, qc);
+        quad.material = blM; renderer.setRenderTarget(outT); renderer.render(qs, qc);
+        renderer.setRenderTarget(null); shared.cprAO.value = outT.texture;
+      },
+    };
+  };
+})();
+
+// ---------- room reflections ----------
+// The sky (or the built-in light box) keeps lighting the room. For the mirror-like part of the light, shiny surfaces look
+// up a 360 degree snapshot of the room itself, taken once when the page opens, so it costs almost nothing while moving.
+// The snapshot is fitted to the room's box, so reflections of walls land about where they should; objects standing in the
+// middle of the room are approximate. On in the realistic style; "lighting": { "roomReflections": false } turns it off.
+(function () {
+  window.CPR = window.CPR || {};
+  CPR.createRoomReflections = function (renderer, scene, pmrem) {
+    const u = {
+      cprRoom: { value: scene.environment }, cprRoomOn: { value: 0 },
+      cprRoomAt: { value: new THREE.Vector3() }, cprRoomMin: { value: new THREE.Vector3() }, cprRoomMax: { value: new THREE.Vector3() },
+    };
+    const LINE = 'vec4 envMapColor = textureCubeUV( envMap, reflectVec, roughness );';
+    const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment;
+    if (!chunk.includes(LINE)) return null;
+    const seen = new Set(), boxes = [], room = new THREE.Box3();
+    scene.updateMatrixWorld(true);
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = [].concat(o.material);
+      if (!mats.some((m) => m.isMeshStandardMaterial)) return;
+      const b = new THREE.Box3().setFromObject(o); boxes.push(b); room.union(b);
+      for (const m of mats) {
+        if (!m.isMeshStandardMaterial || seen.has(m)) continue;
+        seen.add(m);
+        const prev = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null, key = m.customProgramCacheKey();
+        m.onBeforeCompile = (shader, r) => {
+          if (prev) prev(shader, r);
+          Object.assign(shader.uniforms, u);
+          shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',
+            'uniform sampler2D cprRoom; uniform float cprRoomOn; uniform vec3 cprRoomAt, cprRoomMin, cprRoomMax;\n' + chunk.replace(LINE, `
+            vec4 envMapColor;
+            if (cprRoomOn > 0.5) {
+              vec3 at = cameraPosition + inverseTransformDirection(-vViewPosition, viewMatrix) * length(vViewPosition);
+              vec3 far3 = (mix(cprRoomMin, cprRoomMax, step(0.0, reflectVec)) - at) / (reflectVec + vec3(1e-5) * (step(0.0, reflectVec) * 2.0 - 1.0));
+              float hit = min(far3.x, min(far3.y, far3.z));                       // distance to the side of the room the reflection points at
+              float inside = smoothstep(0.2, 1.0, hit);                           // outer faces look away from the room: sky only
+              vec3 dir = normalize(mix(reflectVec, normalize(at + reflectVec * hit - cprRoomAt), inside));
+              envMapColor = vec4(textureCubeUV(cprRoom, dir, roughness).rgb / 0.45, 1.0);
+              if (inside < 1.0) envMapColor = mix(textureCubeUV(envMap, reflectVec, roughness), envMapColor, inside);
+            } else envMapColor = textureCubeUV(envMap, reflectVec, roughness);`));
+        };
+        m.customProgramCacheKey = () => 'cpr-room|' + key;
+        m.needsUpdate = true;
+      }
+    });
+    if (room.isEmpty()) return null;
+
+    return {
+      // Take the snapshot. Call once, after the soft shadows are set up and before the first frame.
+      snapshot() {
+        // Stand near the middle of the room at about eye height, in the spot with the most free space around it.
+        const c = room.getCenter(new THREE.Vector3()), s = room.getSize(new THREE.Vector3()), p = new THREE.Vector3();
+        let best = -1;
+        for (let i = -4; i <= 4; i++) for (let k = -4; k <= 4; k++) for (const y of [54, 64]) {
+          p.set(c.x + s.x * i / 12, room.min.y + Math.min(y, s.y * 0.7), c.z + s.z * k / 12);
+          let d = 1e9; for (const b of boxes) d = Math.min(d, b.distanceToPoint(p));
+          d = Math.min(d, 30) - (Math.abs(i) + Math.abs(k)) * 0.8;
+          if (d > best) { best = d; u.cprRoomAt.value.copy(p); }
+        }
+        const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter });   // 256 = the size of the sky lookup, they share code
+        const cam = new THREE.CubeCamera(1, 3000, rt); cam.position.copy(u.cprRoomAt.value); cam.updateMatrixWorld(true);
+        const bg = scene.background, bi = scene.backgroundIntensity, domes = [];
+        scene.traverse((o) => { if (o.isMesh && o.visible && [].concat(o.material).every((m) => m.isMeshBasicMaterial && m.side === THREE.BackSide)) domes.push(o); });
+        domes.forEach((o) => { o.visible = false; });
+        scene.background = scene.environment; scene.backgroundIntensity = 0.45;   // same sky strength the materials use
+        cam.update(renderer, scene);
+        scene.background = bg; scene.backgroundIntensity = bi; domes.forEach((o) => { o.visible = true; });
+        u.cprRoom.value = pmrem.fromCubemap(rt.texture).texture;
+        u.cprRoomMin.value.copy(room.min); u.cprRoomMax.value.copy(room.max); u.cprRoomOn.value = 1;
+        rt.dispose();
+      },
+    };
   };
 })();

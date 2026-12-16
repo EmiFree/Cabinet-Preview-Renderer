@@ -8,6 +8,7 @@ Run "<launcher> help" or "<launcher> <command> --help" for details. See AI_READM
 """
 import argparse
 import base64
+import hashlib
 import json
 import os
 import queue
@@ -38,6 +39,7 @@ TEXTURES = ROOT / "textures"
 REGISTRY = TEXTURES / "registry.json"
 ENGINE = ROOT / "engine"
 WORK = ROOT / "work"
+WEB_TEXTURES = WORK / "web-textures"   # smaller copies of photo textures made by "build"; safe to delete
 SCHEMA = "cpr-job/1"
 FACINGS = {"N": (0, -1), "S": (0, 1), "E": (1, 0), "W": (-1, 0)}
 _R2 = 0.5 ** 0.5
@@ -56,6 +58,8 @@ def rect_corners(k):
 ITEM_TYPES = {"cabinet", "blank", "end-panel", "filler"}
 OBJECT_TYPES = {"box", "wall", "sink", "faucet", "outlet", "tube-shelving", "rangetop", "hood", "ceiling",
                 "led-strip", "shelf", "leg", "paneling", "toilet"}
+RENDER_STYLES = {"classic", "realistic"}
+REALISTIC_SKY = "sky-ocean-clouds"   # same default as engine/viewer.html
 MATERIAL_KINDS = {"procedural", "image", "color", "metal", "glass", "sky"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 # procedural texture generators defined in engine/textures.js (GENERATORS); keep in sync when adding one
@@ -157,9 +161,12 @@ def registry_problems(reg):
         k = d.get("kind")
         if k not in MATERIAL_KINDS:
             out.append(f'material "{mid}": kind must be one of {sorted(MATERIAL_KINDS)}')
-        if k == "image":
+        if k in ("image", "sky"):
             f = d.get("file")
             if not f or not (TEXTURES / f).is_file():
+                out.append(f'material "{mid}": image file "{f}" not found in textures/')
+        for f in (x[y] for x in (d, d.get("realistic") or {}) for y in ("normal", "rough", "file") if x.get(y)):
+            if not (TEXTURES / f).is_file():
                 out.append(f'material "{mid}": image file "{f}" not found in textures/')
         if k == "procedural":
             g = d.get("generator")
@@ -220,7 +227,7 @@ def custom_problems(jid, inst, reg):
         return [f"{where}: must be an object like {{\"base\": \"custom-rift\", \"color\": \"#8a5a3b\"}}"]
     if "base" not in inst and "kind" in inst:
         # a full material definition kept in the job (same fields as a registry entry), e.g. a specific tile
-        if inst.get("kind") == "image":
+        if inst.get("kind") == "image" or inst.get("normal") or inst.get("rough"):
             return [f"{where}: image materials need a file in textures/, so they belong in the registry"]
         if "custom" in inst:
             return [f'{where}: "custom" is only for registry bases']
@@ -352,11 +359,19 @@ def validate_job(job, reg):
 
     if job.get("schema") != SCHEMA:
         warnings.append(f'"schema" should be "{SCHEMA}"')
+    if job.get("renderStyle", "classic") not in RENDER_STYLES:
+        errors.append(f'renderStyle must be one of {sorted(RENDER_STYLES)}')
     defaults = job.get("defaults", {})
     box_top = defaults.get("boxTop", 34.5)
     reveal = defaults.get("reveal", 0.125)
     margin = defaults.get("frontMargin", 0.1)
     T = defaults.get("frontThickness", 0.75)
+
+    sky = (job.get("lighting") or {}).get("sky")
+    if sky not in (None, False) and (mats.get(sky) or {}).get("kind") != "sky":
+        errors.append(f'lighting.sky: "{sky}" is not a sky picture in textures/registry.json')
+    if job.get("ceilings") is not True and any(isinstance(o, dict) and o.get("type") == "ceiling" for o in job.get("objects") or []):
+        warnings.append('ceilings are off by default: the ceiling objects are not drawn. Set "ceilings": true in the job to show them')
 
     for role, mid in (job.get("finishes") or {}).items():
         need_mat(mid, f"finishes.{role}", allow_auto=(role == "groove"))
@@ -690,10 +705,13 @@ def make_handler(events):
             if u.path == "/api/save":
                 p = (q.get("path") or [""])[0]
                 target = (ROOT / p).resolve()
-                if not p or not inside_root(target) or target.suffix.lower() != ".png" or ".git" in target.parts:
+                if not p or not inside_root(target) or ".git" in target.parts:
+                    return self._json(400, {"error": "path must be inside the project"})
+                webp = target.suffix.lower() == ".webp" and target.parent == WEB_TEXTURES.resolve()
+                if target.suffix.lower() != ".png" and not webp:
                     return self._json(400, {"error": "path must be a .png inside the project"})
-                if not data.startswith(b"\x89PNG"):
-                    return self._json(400, {"error": "body is not a PNG"})
+                if not (data[:4] == b"RIFF" and data[8:12] == b"WEBP" if webp else data.startswith(b"\x89PNG")):
+                    return self._json(400, {"error": "body is not a picture of that type"})
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
                 events.q.put({"kind": "saved", "path": rel(target)})
@@ -742,6 +760,7 @@ def list_jobs():
 
 def start_server(port, host="127.0.0.1"):
     events = Events()
+    ThreadingHTTPServer.request_queue_size = 128   # rooms with photo textures ask for many pictures at once (default 5 refuses some)
     httpd = ThreadingHTTPServer((host, port), make_handler(events))
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
@@ -775,21 +794,36 @@ def find_browser(explicit=None):
 
 
 def run_headless(url, size, expect, timeout, events, browser=None):
+    """Run a page in the hidden browser: on the graphics card first, then on the processor if that fails.
+    CPR_GPU=0 always uses the processor (slow, and busy on every core)."""
+    if os.environ.get("CPR_GPU") != "0":
+        try:
+            return run_browser(url, size, expect, timeout, events, browser, gpu=True)
+        except CprError as e:
+            print(f"  note: drawing on the graphics card failed, trying the processor ({e})")
+            while not events.q.empty():
+                events.q.get_nowait()
+    return run_browser(url, size, expect, timeout, events, browser, gpu=False)
+
+
+def run_browser(url, size, expect, timeout, events, browser=None, gpu=True):
     """Open url in a headless Chromium-family browser and wait for the page to report done/error via /api/log."""
     exe = find_browser(browser)
     if not exe:
         raise CprError("No Chrome, Edge or Chromium found for headless rendering. Install one, pass --browser PATH, "
                        "or set CPR_BROWSER. Alternative: start serve and open the printed capture URL in your own browser tool.")
     prof = tempfile.mkdtemp(prefix="cpr-browser-")
-    args = [exe, "--headless=new", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
+    args = [exe, "--headless=new", *([] if gpu else ["--use-angle=swiftshader"]), "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
             "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--hide-scrollbars",
             "--mute-audio", f"--user-data-dir={prof}", f"--window-size={size[0]},{size[1]}", url]
     kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     if os.name == "nt":
-        kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        # drawing on the processor uses every core: idle priority keeps the computer usable meanwhile
+        kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | (subprocess.BELOW_NORMAL_PRIORITY_CLASS if gpu else subprocess.IDLE_PRIORITY_CLASS)
     else:
         kw["start_new_session"] = True
     proc = subprocess.Popen(args, **kw)
+    leave_cores_free(proc)
     saved, result = [], None
     deadline = time.time() + timeout
     try:
@@ -814,6 +848,19 @@ def run_headless(url, size, expect, timeout, events, browser=None):
     finally:
         kill_tree(proc)
         shutil.rmtree(prof, ignore_errors=True)
+
+
+def leave_cores_free(proc):
+    """Keep the hidden browser on half of the processor cores, so the computer stays usable while it draws."""
+    half = max(1, (os.cpu_count() or 2) // 2)
+    try:
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.kernel32.SetProcessAffinityMask(ctypes.c_void_p(int(proc._handle)), ctypes.c_size_t((1 << half) - 1))
+        elif hasattr(os, "sched_setaffinity"):
+            os.sched_setaffinity(proc.pid, set(sorted(os.sched_getaffinity(proc.pid))[:half]))
+    except Exception:
+        pass   # only a courtesy: drawing works without it
 
 
 def kill_tree(proc):
@@ -1004,6 +1051,36 @@ def used_materials(job):
     return used
 
 
+def web_textures(files):
+    """Smaller WebP copies of photo textures for the built file. files: {path: role}. Returns {path: path to embed}.
+    Copies are made in the hidden browser and kept in work/web-textures; without a browser the originals are used."""
+    size = {"color": (1536, 0.8), "normal": (1024, 0.85), "rough": (768, 0.7)}
+    out, todo = {}, []
+    for p, role in files.items():
+        out[p] = p
+        if p.stat().st_size < 150_000:
+            continue
+        mx, q = size[role]
+        tgt = WEB_TEXTURES / (hashlib.sha1(p.read_bytes() + f"{mx}/{q}".encode()).hexdigest()[:20] + ".webp")
+        out[p] = tgt
+        if not tgt.is_file():
+            todo.append({"src": urllib.parse.quote(rel(p)), "out": rel(tgt), "max": mx, "quality": q})
+    if todo:
+        WEB_TEXTURES.mkdir(parents=True, exist_ok=True)
+        lst = WEB_TEXTURES / "list.json"
+        lst.write_text(json.dumps(todo), encoding="utf-8")
+        port = free_port()
+        httpd, events = start_server(port)
+        try:
+            run_headless(f"http://127.0.0.1:{port}/engine/shrink.html?list={urllib.parse.quote(rel(lst))}", (800, 600), len(todo), 240, events)
+        except CprError as e:
+            print(f"  note: could not make smaller textures, using the full-size ones ({e})")
+        finally:
+            httpd.shutdown()
+            lst.unlink(missing_ok=True)
+    return {p: (t if t.is_file() and t.stat().st_size < p.stat().st_size else p) for p, t in out.items()}
+
+
 def build_standalone(name, out=None, libs="auto"):
     """libs: "inline" (put three.js inside the file, works offline), "cdn" (small file, needs internet), "auto" (inline when vendor/ has the files)."""
     d = require_job(name)
@@ -1013,13 +1090,27 @@ def build_standalone(name, out=None, libs="auto"):
     if errors:
         raise CprError("Fix validation errors first:\n  " + "\n  ".join(errors))
     html = (ENGINE / "viewer.html").read_text(encoding="utf-8")
-    images = {}
-    for mid in used_materials(job):
-        m = reg["materials"].get(mid, {})
-        if m.get("kind") == "image":
-            p = TEXTURES / m["file"]
-            mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}[p.suffix.lower().lstrip(".")]
-            images[mid] = f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode()
+    images, photos = {}, {}
+    used = {mid: reg["materials"].get(mid, {}) for mid in used_materials(job)}
+    if job.get("renderStyle") == "realistic":
+        for mid, m in reg["materials"].items():   # the engine can fall back on these without the job naming them
+            if m.get("realistic"):
+                used[mid] = {**m, **m["realistic"]}
+        if (job.get("lighting") or {}).get("sky") is None:
+            used[REALISTIC_SKY] = reg["materials"][REALISTIC_SKY]
+    for m in used.values():
+        if m.get("kind") in ("image", "color", "metal"):
+            for role, f in (("color", m.get("file")), ("normal", m.get("normal")), ("rough", m.get("rough"))):
+                if f:
+                    photos.setdefault(TEXTURES / f, role)
+    small = web_textures(photos)
+    for m in used.values():
+        if m.get("kind") in ("image", "sky", "color", "metal"):
+            for f in (m.get("file"), m.get("normal"), m.get("rough")):
+                if f and f not in images:
+                    p = small.get(TEXTURES / f, TEXTURES / f)
+                    mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}[p.suffix.lower().lstrip(".")]
+                    images[f] = f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode()
     boot = {"job": job, "registry": {"materials": dict(reg["materials"])}, "images": images}
 
     def script(js):
