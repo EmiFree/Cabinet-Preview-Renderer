@@ -15,6 +15,20 @@
     const a = (k.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
     return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([dx, dz]) => [cx + dx * c - dz * s, cz + dx * s + dz * c]);
   };
+  // Outline of a rounded rectangle (r = corner radius) or an oval (r = 'oval') about 0,0: always 4 * 16 points, evenly matched
+  // between sizes so the rings of a basin line up.
+  const roundOutline = (hx, hz, r) => {
+    const pts = [], oval = r === 'oval', rx = oval ? hx : Math.min(r, hx, hz), rz = oval ? hz : rx;
+    for (const [sx, sz, a0] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]])
+      for (let i = 0; i < 16; i++) { const a = (a0 + i / (oval ? 16 : 15)) * Math.PI / 2; pts.push([sx * (hx - rx) + rx * Math.cos(a), sz * (hz - rz) + rz * Math.sin(a)]); }
+    return pts;
+  };
+  // Cutout outline: four corners, or rounded with "radius": <inches> | "oval"
+  const cutOutline = (k) => {
+    if (!k.radius) return rectCorners(k);
+    const cx = (k.x0 + k.x1) / 2, cz = (k.z0 + k.z1) / 2, a = (k.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    return roundOutline(Math.abs(k.x1 - k.x0) / 2, Math.abs(k.z1 - k.z0) / 2, k.radius).map(([dx, dz]) => [cx + dx * c - dz * s, cz + dx * s + dz * c]);
+  };
   CPR.FACING = FACING;
 
   const DEFAULTS = {
@@ -453,8 +467,10 @@
         // polygon top: extrude a Shape (x, z) downward from top; cutouts become holes and must sit inside
         const shape = new THREE.Shape(c.outline.map(([x, z]) => new THREE.Vector2(x, -z)));
         for (const k of cuts) {
-          const h = new THREE.Path(rectCorners(k).map(([x, z]) => new THREE.Vector2(x, -z)));
-          shape.holes.push(h);
+          // holes must wind the opposite way to the outline, or the stone edge inside the cutout faces inward and vanishes
+          const pts = cutOutline(k).map(([x, z]) => new THREE.Vector2(x, -z));
+          if (THREE.ShapeUtils.isClockWise(pts) === THREE.ShapeUtils.isClockWise(shape.getPoints())) pts.reverse();
+          shape.holes.push(new THREE.Path(pts));
         }
         const geo = new THREE.ExtrudeGeometry(shape, { depth: th - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, steps: 1 });
         scaleUV(geo, m);
@@ -482,7 +498,7 @@
       }
       if (!(num(c.x0) && num(c.x1) && num(c.z0) && num(c.z1))) throw new Error('needs x0, x1, z0, z1 or an outline');
       const crossing = cuts.some((k) => k.x0 <= c.x0 || k.x1 >= c.x1 || k.z0 <= c.z0 || k.z1 >= c.z1);
-      if (!crossing && bevel > 0) {
+      if (!crossing && (bevel > 0 || cuts.some((k) => k.radius))) {
         return buildCounter({ ...c, outline: [[c.x0, c.z0], [c.x1, c.z0], [c.x1, c.z1], [c.x0, c.z1]], x0: undefined, waterfall: rectWaterfallEdges(c) });
       }
       for (const cell of rectCells(c.x0, c.x1, c.z0, c.z1, cuts)) B(scene, cell.x0, cell.x1, top - th, top, cell.z0, cell.z1, m);
@@ -515,6 +531,27 @@
             // bowl built around its centre in a group, so "angle" (degrees, as for counter cutouts) can turn it
             const scx = (o.x0 + o.x1) / 2, scz = (o.z0 + o.z1) / 2, hx = Math.abs(o.x1 - o.x0) / 2, hz = Math.abs(o.z1 - o.z0) / 2;
             const sg = new THREE.Group(); sg.position.set(scx, 0, scz); sg.rotation.y = -(o.angle || 0) * Math.PI / 180; scene.add(sg);
+            if (o.shape === 'rounded' || o.shape === 'oval') {
+              // moulded basin: rings from the rim down, sides easing into a curved bottom that falls gently to the drain
+              const r = o.shape === 'oval' ? 'oval' : (o.radius ?? 4.5), small = Math.min(hx, hz), curve = Math.min(o.bottomRadius ?? 3, dp * 0.8, small * 0.6);
+              const rings = [[-0.12, 0], [0, -0.05]], lean = 0.35, dish = 0.35, dr = typeof o.drain === 'object' && o.drain ? o.drain : {}, rd = (dr.diameter ?? 2.25) / 2;
+              for (let i = 1; i <= 4; i++) rings.push([lean * i / 4, -(dp - dish - curve) * i / 4]);
+              for (let i = 1; i <= 12; i++) { const a = i / 12 * Math.PI / 2; rings.push([lean + curve * (1 - Math.cos(a)), -(dp - dish - curve) - curve * Math.sin(a)]); }
+              const pos = [], uv = [], idx = [], N = 64, rep = m.userData.repeat || [24, 24], add = (pts, y) => pts.forEach(([x, z]) => { pos.push(x, y, z); uv.push(x / rep[0], (z + y) / rep[1]); });
+              for (const [inset, y] of rings) add(roundOutline(hx - inset, hz - inset, r === 'oval' ? r : Math.max(r - inset, 1.2)), y);
+              const [li, ly] = rings[rings.length - 1], from = roundOutline(hx - li, hz - li, r === 'oval' ? r : Math.max(r - li, 1.2)), to = roundOutline(rd, rd, 'oval');
+              for (let i = 1; i <= 8; i++) { const t = i / 8; add(from.map((p, j) => [p[0] + (to[j][0] - p[0]) * t, p[1] + (to[j][1] - p[1]) * t]), ly - dish * t * t); }
+              const R = pos.length / 3 / N;
+              for (let a = 0; a < R - 1; a++) for (let j = 0; j < N; j++) { const k = (j + 1) % N, p = a * N + j, q = a * N + k; idx.push(p, p + N, q, q, p + N, q + N); }
+              const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+              geo.setIndex(idx); geo.computeVertexNormals();
+              const bowl = new THREE.Mesh(geo, m); bowl.position.y = rim; bowl.receiveShadow = true; sg.add(bowl);
+              if (o.drain !== false) {
+                const dm = lib.get(dr.material || 'stainless'), dx = dr.position ? dr.position[0] - scx : 0, dz = dr.position ? dr.position[1] - scz : 0;
+                for (const [rad, h, y] of [[rd + 0.08, 0.08, 0.04], [rd * 0.72, 0.14, 0.15]]) { const d = cyl(rad, h, dm, 40); d.position.set(dx, rim - dp + y, dz); d.receiveShadow = true; sg.add(d); }
+              }
+              break;
+            }
             B(sg, -hx, hx, rim - dp, rim - dp + 0.2, -hz, hz, m);
             B(sg, -hx, -hx + t, rim - dp, rim, -hz, hz, m); B(sg, hx - t, hx, rim - dp, rim, -hz, hz, m);
             B(sg, -hx, hx, rim - dp, rim, -hz, -hz + t, m); B(sg, -hx, hx, rim - dp, rim, hz - t, hz, m);
@@ -532,6 +569,23 @@
           }
           case 'faucet': {
             const m = lib.get(o.material || 'stainless'), g = new THREE.Group();
+            if (o.style === 'widespread') {
+              // separate spout and two handles: height, reach (spout forward) and spread (handle to handle) in inches
+              const h = o.height ?? 9.5, reach = o.reach ?? 5.5, sp = o.spread ?? 8, r = 0.4, a = Math.min(reach / 2, h * 0.4);
+              const put = (c, x, y, z) => { c.position.set(x, y, z || 0); c.receiveShadow = true; g.add(c); };
+              put(cyl(0.95, 0.2, m, 32), 0, 0.1); put(cyl(0.62, 2.1, m, 32), 0, 1.25);
+              const path = new THREE.CurvePath(), v = (y, z) => new THREE.Vector3(0, y, z), top = h - r - a;
+              path.add(new THREE.LineCurve3(v(2.2, 0), v(top, 0)));
+              const arc = []; for (let i = 0; i <= 24; i++) { const t = Math.PI * i / 24; arc.push(v(top + a * Math.sin(t), reach / 2 - Math.cos(t) * reach / 2)); }
+              path.add(new THREE.CatmullRomCurve3(arc)); path.add(new THREE.LineCurve3(v(top, reach), v(top - 0.9, reach)));
+              const geo = new THREE.TubeGeometry(path, 120, r, 24);
+              if (m.userData.brushed) { const uv = geo.attributes.uv, len = path.getLength(), rep = m.userData.repeat; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * len / rep[0], uv.getY(i) * 2 * Math.PI * r / rep[1]); }
+              put(new THREE.Mesh(geo, m), 0, 0); g.children[g.children.length - 1].castShadow = true;
+              const tip = new THREE.Mesh(new THREE.CircleGeometry(r, 24), lib.get('sink-drain')); tip.rotation.x = Math.PI / 2; tip.position.set(0, top - 0.9, reach); g.add(tip);
+              for (const s of [-1, 1]) { put(cyl(0.85, 0.2, m, 32), s * sp / 2, 0.1); put(cyl(0.58, 2.9, m, 32), s * sp / 2, 1.65); }
+              g.position.set(...o.position); g.rotation.y = faceRot[o.facing || 'S']; scene.add(g);
+              break;
+            }
             const stem = cyl(0.6, 9, m, 24); stem.position.y = 4.5; g.add(stem);
             const curve = new THREE.CatmullRomCurve3([[0, 9, 0], [0, 13, 0], [0, 15.2, 1.5], [0, 15, 4.5], [0, 13, 6.2], [0, 11.5, 6.4]].map((v) => new THREE.Vector3(...v)));
             const neck = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.45, 16), m); neck.castShadow = true; g.add(neck);

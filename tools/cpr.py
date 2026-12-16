@@ -509,6 +509,8 @@ def validate_job(job, reg):
         for k in cuts:
             if not all(num(k.get(q)) for q in ("x0", "x1", "z0", "z1")) or k["x1"] <= k["x0"] or k["z1"] <= k["z0"]:
                 errors.append(f"{where}: cutouts need x0 < x1 and z0 < z1")
+            if k.get("radius") not in (None, "oval") and not (num(k["radius"]) and k["radius"] >= 0):
+                errors.append(f'{where}: cutout radius must be a number of inches or "oval"')
         wf = c.get("waterfall") or []
         if c.get("outline") is not None:
             ol = c["outline"]
@@ -588,6 +590,8 @@ def validate_job(job, reg):
                 errors.append(f"{where}: x0, x1, z0, z1 are required")
             else:
                 report["objects"].append({"id": ob.get("id"), "type": t, "rect": [ob["x0"], ob["x1"], ob["z0"], ob["z1"]]})
+        if t == "sink" and ob.get("shape", "square") not in ("square", "rounded", "oval"):
+            errors.append(f'{where}: sink shape must be "square", "rounded" or "oval"')
         if t == "sink" and "drain" in ob:
             dr = ob["drain"]
             if isinstance(dr, dict):

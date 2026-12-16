@@ -442,6 +442,7 @@ fronts.
   "waterfall": [4] }                                    // outline edges by index: edge i runs from point i to point i+1
 ```
 
+- A cutout may have `radius` (inches, or `"oval"`) to round its corners. Give it the same `radius` as the rounded sink below it.
 - A cutout may have `angle` (degrees, about its centre, as for sinks). Angled cutouts are for `outline` counters.
 - **Rectangles** take any number of cutouts, including cutouts that reach or cross the edge. Use those for
   notches and for rangetops that run to the counter edge.
@@ -462,8 +463,8 @@ fronts.
 |---|---|
 | `box` | `material`, `min: [x,y,z]`, `max: [x,y,z]`, optional `grain: "h"` for wood. Use it for walls without openings, pony walls, caps, bar tops and **tile fields** (a box about 0.35" thick on the wall face). |
 | `wall` | `material`, `min`, `max`, `roomSide` (`N/S/E/W`, the side facing the room), `openings: [...]` (see below). |
-| `sink` | `x0, x1, z0, z1` (bowl rectangle = counter cutout), `angle` (degrees, turns the bowl about its centre; positive turns the +x side toward +z, give the cutout the same `angle`), `rim` (top of box, 34.5), `depth` (7), `material`, `drain` (default `true`: black 3.5" drain in the centre of the bowl floor; `false` hides it; `{ "diameter": 3.5, "position": [x, z], "material": "sink-drain" }` changes it). Any cabinet box under the bowl is cut down automatically to clear it, so `sinkBase` on the cabinet is optional. |
-| `faucet` | `position: [x, y(counter top), z]`, `facing` = the direction the spout points, `material` |
+| `sink` | `x0, x1, z0, z1` (bowl rectangle = counter cutout), `angle` (degrees, turns the bowl about its centre; positive turns the +x side toward +z, give the cutout the same `angle`), `shape` (`"square"` default, a plain box for kitchen sinks; `"rounded"` = bathroom basin with round corners and a curved bottom, options `radius` 4.5 and `bottomRadius` 3; `"oval"`), `rim` (top of box, 34.5), `depth` (7), `material`, `drain` (default `true`: black 3.5" drain in the centre of the bowl floor; `false` hides it; rounded and oval basins get a 2.25" stainless pop-up drain instead; `{ "diameter": 3.5, "position": [x, z], "material": "sink-drain" }` changes it). Any cabinet box under the bowl is cut down automatically to clear it, so `sinkBase` on the cabinet is optional. |
+| `faucet` | `position: [x, y(counter top), z]`, `facing` = the direction the spout points, `material`. Default is a tall single-lever faucet; `style: "widespread"` draws a spout with two separate handles (`height` 9.5, `reach` 5.5, `spread` 8 handle to handle) |
 | `outlet` | `position: [x,y,z]` (centre, on the wall or tile face), `facing` = the direction the plate faces, `orientation: "horizontal"\|"vertical"` |
 | `rangetop` | `x0, x1, z0, z1` (footprint, usually matching a counter cutout), `top` (36), `facing` (the side with the knobs, toward the room), `burners` (default from width), `knobs`, `controls: "front"\|"top"`, `material` (stainless), `grateMaterial` (cast-iron) |
 | `hood` | `x0, x1, z0, z1` (footprint), `bottom`, `top` (heights of the hood body), `wall` (`N/S/E/W`, the side against the wall), `shape: "box"\|"tapered"`, `band: { height, material }` (accent band at the bottom), `chimney: { shape: "round"\|"square", diameter or width/depth, to: <ceiling height> }`, `material` |
