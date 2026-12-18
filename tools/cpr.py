@@ -558,6 +558,8 @@ def validate_job(job, reg):
                 errors.append(f"{where}: every max value must be larger than the matching min value")
             else:
                 report["objects"].append({"id": ob.get("id"), "type": t, "rect": [mn[0], mx[0], mn[2], mx[2]], "top": mx[1]})
+            if t == "box" and ob.get("radius") is not None and not (num(ob["radius"]) and ob["radius"] >= 0):
+                errors.append(f"{where}: radius must be a number of inches")
             if t == "box" and not ob.get("material"):
                 errors.append(f"{where}: material is required")
             if t == "paneling" and ob.get("facing") not in FACINGS:

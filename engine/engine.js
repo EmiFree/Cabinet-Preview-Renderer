@@ -98,6 +98,20 @@
       parent.add(mesh);
       return mesh;
     }
+    // box with its four upright corners rounded; a radius of half the width gives fully round ends
+    function roundBox(o, m) {
+      const [x0, y0, z0] = o.min, [x1, y1, z1] = o.max, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2, r = Math.min(o.radius, hx, hz);
+      const pts = roundOutline(hx, hz, r).filter((p, i, a) => { const q = a[(i + 1) % a.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-5; });
+      const geo = scaleUV(new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: y1 - y0, bevelEnabled: false, steps: 1 }), m);
+      const p = geo.attributes.position, n = geo.attributes.normal, lim = (v, h) => Math.max(-h, Math.min(h, v));
+      for (let i = 0; i < p.count; i++) {        // smooth shading round the corners
+        if (Math.abs(n.getZ(i)) > 0.5) continue;
+        const dx = p.getX(i) - lim(p.getX(i), hx - r), dy = p.getY(i) - lim(p.getY(i), hz - r), l = Math.hypot(dx, dy) || 1;
+        n.setXYZ(i, dx / l, dy / l, 0);
+      }
+      const mesh = new THREE.Mesh(geo, m); mesh.rotation.x = -Math.PI / 2; mesh.position.set(x0 + hx, y0, z0 + hz);
+      mesh.castShadow = mesh.receiveShadow = !m.transparent && !m.userData.noShadow; scene.add(mesh);
+    }
     const cyl = (r, len, m, seg) => {
       const geo = new THREE.CylinderGeometry(r, r, len, seg || 16);
       if (m.userData.brushed) {   // brush lines run along the bar, at true size, instead of around it
@@ -523,6 +537,7 @@
       try {
         switch (o.type) {
           case 'box':
+            if (o.radius > 0) { roundBox(o, lib.get(o.material, o.grain)); break; }
             B(scene, o.min[0], o.max[0], o.min[1], o.max[1], o.min[2], o.max[2], lib.get(o.material, o.grain));
             break;
           case 'wall': buildWall(o); break;
