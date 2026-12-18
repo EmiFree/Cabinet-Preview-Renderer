@@ -8,12 +8,23 @@
       "generator": "wood-rift",
       "params": {
         "base": "#dccdb2",
-        "dark": [150, 126, 92],
-        "light": [245, 238, 224],
+        "dark": [
+          150,
+          126,
+          92
+        ],
+        "light": [
+          245,
+          238,
+          224
+        ],
         "lines": 420,
         "seed": 7
       },
-      "repeatInches": [14, 28],
+      "repeatInches": [
+        14,
+        28
+      ],
       "roughness": 0.62
     },
     "custom-rift": {
@@ -23,12 +34,23 @@
       "generator": "wood-rift",
       "params": {
         "base": "#dccdb2",
-        "dark": [150, 126, 92],
-        "light": [245, 238, 224],
+        "dark": [
+          150,
+          126,
+          92
+        ],
+        "light": [
+          245,
+          238,
+          224
+        ],
         "lines": 420,
         "seed": 7
       },
-      "repeatInches": [14, 28],
+      "repeatInches": [
+        14,
+        28
+      ],
       "roughness": 0.62,
       "custom": {
         "color": "#dccdb2",
@@ -45,7 +67,10 @@
         "boards": 2,
         "seed": 5
       },
-      "repeatInches": [14, 40],
+      "repeatInches": [
+        14,
+        40
+      ],
       "roughness": 0.6,
       "custom": {
         "color": "#c9a77c",
@@ -81,12 +106,23 @@
       "generator": "wood-rift",
       "params": {
         "base": "#5e4030",
-        "dark": [38, 24, 16],
-        "light": [140, 104, 74],
+        "dark": [
+          38,
+          24,
+          16
+        ],
+        "light": [
+          140,
+          104,
+          74
+        ],
         "lines": 380,
         "seed": 21
       },
-      "repeatInches": [14, 28],
+      "repeatInches": [
+        14,
+        28
+      ],
       "roughness": 0.55
     },
     "walnut-groove": {
@@ -113,7 +149,10 @@
         "veins": 14,
         "seed": 11
       },
-      "repeatInches": [60, 60],
+      "repeatInches": [
+        60,
+        60
+      ],
       "roughness": 0.55
     },
     "tile-white-4x4": {
@@ -125,9 +164,15 @@
         "base": "#e8ebe9",
         "grout": "#8e8f8a",
         "groutPx": 8,
-        "px": [256, 256]
+        "px": [
+          256,
+          256
+        ]
       },
-      "repeatInches": [4, 4],
+      "repeatInches": [
+        4,
+        4
+      ],
       "roughness": 0.28
     },
     "drywall-paint": {
@@ -135,14 +180,30 @@
       "category": "wall",
       "kind": "color",
       "color": "#c9c5bc",
-      "roughness": 0.92
+      "roughness": 0.92,
+      "realistic": {
+        "normal": "ambientcg/PaintedPlaster017/normal_2k.jpg",
+        "normalStrength": 0.33,
+        "repeatInches": [
+          24,
+          24
+        ]
+      }
     },
     "pony-wall-paint": {
       "label": "Painted pony wall (neutral, not specified)",
       "category": "wall",
       "kind": "color",
       "color": "#c4c0b7",
-      "roughness": 0.92
+      "roughness": 0.92,
+      "realistic": {
+        "normal": "ambientcg/PaintedPlaster017/normal_2k.jpg",
+        "normalStrength": 0.33,
+        "repeatInches": [
+          24,
+          24
+        ]
+      }
     },
     "floor-neutral": {
       "label": "Floor (neutral, not specified)",
@@ -170,7 +231,25 @@
       "category": "metal",
       "kind": "metal",
       "color": "#c9cac8",
-      "roughness": 0.28
+      "roughness": 0.28,
+      "realistic": {
+        "kind": "image",
+        "file": "ambientcg/Metal009/color_2k.jpg",
+        "rough": "ambientcg/Metal009/color_2k.jpg",
+        "metalness": 1,
+        "roughness": 0.5,
+        "contrast": 1.0,
+        "tint": [
+          2.1,
+          2.1,
+          1.99
+        ],
+        "brushed": true,
+        "repeatInches": [
+          12.0,
+          12.0
+        ]
+      }
     },
     "clear-glass": {
       "label": "Clear glass",
@@ -179,11 +258,16 @@
       "color": "#d8ebe6",
       "opacity": 0.28
     },
-    "window-sky": {
-      "label": "Daylight seen through windows",
-      "category": "detail",
+    "sky-ocean-clouds": {
+      "label": "Blue sky with clouds over calm water",
+      "category": "sky",
       "kind": "sky",
-      "color": "#eef3f6"
+      "file": "sky/ocean-clouds.webp",
+      "intensity": 2.6,
+      "sun": [
+        0.595,
+        0.243
+      ]
     },
     "outlet-plate": {
       "label": "Outlet cover plate",
@@ -199,14 +283,28 @@
       "generator": "stone",
       "params": {
         "base": "#3b3f3e",
-        "mottle": [62, 66, 66],
+        "mottle": [
+          62,
+          66,
+          66
+        ],
         "mottleSpread": 10,
-        "vein": [128, 134, 132],
-        "veinAlpha": [0.12, 0.32],
+        "vein": [
+          128,
+          134,
+          132
+        ],
+        "veinAlpha": [
+          0.12,
+          0.32
+        ],
         "veins": 18,
         "seed": 31
       },
-      "repeatInches": [60, 60],
+      "repeatInches": [
+        60,
+        60
+      ],
       "roughness": 0.72
     },
     "onyx-polished": {
@@ -216,16 +314,30 @@
       "generator": "stone",
       "params": {
         "base": "#efe8db",
-        "mottle": [230, 220, 204],
+        "mottle": [
+          230,
+          220,
+          204
+        ],
         "mottleSpread": 14,
-        "vein": [178, 160, 136],
-        "veinAlpha": [0.08, 0.28],
+        "vein": [
+          178,
+          160,
+          136
+        ],
+        "veinAlpha": [
+          0.08,
+          0.28
+        ],
         "veins": 40,
         "veinWidth": 2.6,
         "blur": 2.2,
         "seed": 17
       },
-      "repeatInches": [48, 48],
+      "repeatInches": [
+        48,
+        48
+      ],
       "roughness": 0.08
     },
     "walnut-plain-coffee": {
@@ -235,12 +347,23 @@
       "generator": "wood-plain",
       "params": {
         "base": "#4e3322",
-        "dark": [45, 30, 20],
-        "light": [131, 112, 100],
+        "dark": [
+          45,
+          30,
+          20
+        ],
+        "light": [
+          131,
+          112,
+          100
+        ],
         "boards": 2,
         "seed": 9
       },
-      "repeatInches": [14, 40],
+      "repeatInches": [
+        14,
+        40
+      ],
       "roughness": 0.5
     },
     "walnut-rift-coffee": {
@@ -250,12 +373,23 @@
       "generator": "wood-rift",
       "params": {
         "base": "#553826",
-        "dark": [32, 21, 14],
-        "light": [136, 116, 103],
+        "dark": [
+          32,
+          21,
+          14
+        ],
+        "light": [
+          136,
+          116,
+          103
+        ],
         "lines": 380,
         "seed": 23
       },
-      "repeatInches": [14, 28],
+      "repeatInches": [
+        14,
+        28
+      ],
       "roughness": 0.5
     },
     "tile-olive-2x7": {
@@ -267,9 +401,15 @@
         "base": "#7b7a52",
         "grout": "#8d8a7c",
         "groutPx": 8,
-        "px": [512, 188]
+        "px": [
+          512,
+          188
+        ]
       },
-      "repeatInches": [7.5, 2.75],
+      "repeatInches": [
+        7.5,
+        2.75
+      ],
       "roughness": 0.2
     },
     "black-steel": {
@@ -307,7 +447,15 @@
       "category": "wall",
       "kind": "color",
       "color": "#e9e7e2",
-      "roughness": 0.95
+      "roughness": 0.95,
+      "realistic": {
+        "normal": "ambientcg/PaintedPlaster017/normal_2k.jpg",
+        "normalStrength": 0.33,
+        "repeatInches": [
+          24,
+          24
+        ]
+      }
     },
     "sink-drain": {
       "label": "Sink drain (black)",
@@ -315,6 +463,286 @@
       "kind": "color",
       "color": "#111111",
       "roughness": 0.45
+    },
+    "porcelain-white": {
+      "label": "White porcelain (toilets, sinks)",
+      "category": "detail",
+      "kind": "color",
+      "color": "#f4f3ef",
+      "roughness": 0.12
+    },
+    "ph-white-oak-veneer": {
+      "label": "Dark brown oak, not a shop match (Poly Haven White Oak Veneer)",
+      "category": "wood",
+      "kind": "image",
+      "file": "polyhaven/files/white_oak_veneer/diffuse_2k.jpg",
+      "normal": "polyhaven/files/white_oak_veneer/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/white_oak_veneer/rough_1k.jpg",
+      "color": "#c9b08a",
+      "repeatInches": [
+        19.69,
+        19.69
+      ],
+      "source": "https://polyhaven.com/a/white_oak_veneer"
+    },
+    "ph-natural-walnut-veneer": {
+      "label": "Grey walnut, not a shop match (Poly Haven Natural Walnut Veneer)",
+      "grain": "h",
+      "category": "wood",
+      "kind": "image",
+      "file": "polyhaven/files/natural_walnut_veneer/diffuse_2k.jpg",
+      "normal": "polyhaven/files/natural_walnut_veneer/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/natural_walnut_veneer/rough_1k.jpg",
+      "color": "#6b4a34",
+      "repeatInches": [
+        39.37,
+        39.37
+      ],
+      "source": "https://polyhaven.com/a/natural_walnut_veneer"
+    },
+    "ph-white-maple-veneer": {
+      "label": "Pale grey maple, not a shop match (Poly Haven White Maple Veneer)",
+      "category": "wood",
+      "kind": "image",
+      "file": "polyhaven/files/white_maple_veneer/diffuse_2k.jpg",
+      "normal": "polyhaven/files/white_maple_veneer/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/white_maple_veneer/rough_1k.jpg",
+      "color": "#dcc7a3",
+      "repeatInches": [
+        39.37,
+        39.37
+      ],
+      "source": "https://polyhaven.com/a/white_maple_veneer"
+    },
+    "ph-marble-01": {
+      "label": "Marble (Poly Haven Marble 01)",
+      "category": "stone",
+      "kind": "image",
+      "file": "polyhaven/files/marble_01/diffuse_2k.jpg",
+      "normal": "polyhaven/files/marble_01/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/marble_01/rough_1k.jpg",
+      "color": "#d8d0c2",
+      "repeatInches": [
+        59.06,
+        59.06
+      ],
+      "source": "https://polyhaven.com/a/marble_01"
+    },
+    "ph-synthetic-wood": {
+      "label": "Slat wood wall (Poly Haven Synthetic Wood)",
+      "category": "wood",
+      "kind": "image",
+      "file": "polyhaven/files/synthetic_wood/diffuse_2k.jpg",
+      "normal": "polyhaven/files/synthetic_wood/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/synthetic_wood/rough_1k.jpg",
+      "color": "#6a4a35",
+      "repeatInches": [
+        78.74,
+        78.74
+      ],
+      "source": "https://polyhaven.com/a/synthetic_wood"
+    },
+    "ph-oak-veneer-02": {
+      "label": "Rift white oak (Poly Haven Oak Veneer 02)",
+      "category": "wood",
+      "kind": "image",
+      "file": "polyhaven/files/oak_veneer_02/diffuse_2k.jpg",
+      "normal": "polyhaven/files/oak_veneer_02/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/oak_veneer_02/rough_1k.jpg",
+      "color": "#d0b497",
+      "repeatInches": [
+        39.37,
+        39.37
+      ],
+      "source": "https://polyhaven.com/a/oak_veneer_02",
+      "grain": "h",
+      "tint": [
+        0.879,
+        0.937,
+        1.023
+      ],
+      "contrast": 2.4,
+      "normalStrength": 4
+    },
+    "ph-walnut-veneer": {
+      "label": "Plain sawn walnut (Poly Haven Walnut Veneer)",
+      "category": "wood",
+      "kind": "image",
+      "file": "polyhaven/files/walnut_veneer/diffuse_2k.jpg",
+      "normal": "polyhaven/files/walnut_veneer/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/walnut_veneer/rough_1k.jpg",
+      "color": "#6b4a34",
+      "repeatInches": [
+        70.87,
+        70.87
+      ],
+      "source": "https://polyhaven.com/a/walnut_veneer",
+      "contrast": 2.2,
+      "normalStrength": 2
+    },
+    "ph-cherry-veneer": {
+      "label": "Plain sawn maple (Poly Haven Cherry Veneer, recolored)",
+      "category": "wood",
+      "kind": "image",
+      "file": "polyhaven/files/cherry_veneer/diffuse_2k.jpg",
+      "normal": "polyhaven/files/cherry_veneer/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/cherry_veneer/rough_1k.jpg",
+      "color": "#f2d4ac",
+      "repeatInches": [
+        39.37,
+        39.37
+      ],
+      "source": "https://polyhaven.com/a/cherry_veneer",
+      "grain": "h",
+      "tint": [
+        1.187,
+        1.519,
+        1.792
+      ],
+      "contrast": 3.2,
+      "normalStrength": 3
+    },
+    "ph-long-white-tiles": {
+      "label": "White glazed tile, long stacked (Poly Haven Long White Tiles)",
+      "category": "tile",
+      "kind": "image",
+      "file": "polyhaven/files/long_white_tiles/diffuse_2k.jpg",
+      "normal": "polyhaven/files/long_white_tiles/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/long_white_tiles/rough_1k.jpg",
+      "color": "#d8d6cc",
+      "repeatInches": [
+        50,
+        50
+      ],
+      "source": "https://polyhaven.com/a/long_white_tiles"
+    },
+    "ph-granite-tile": {
+      "label": "Dark grey granite floor tile (Poly Haven Granite Tile)",
+      "category": "tile",
+      "kind": "image",
+      "file": "polyhaven/files/granite_tile/diffuse_2k.jpg",
+      "normal": "polyhaven/files/granite_tile/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/granite_tile/rough_1k.jpg",
+      "color": "#4a4c4e",
+      "repeatInches": [
+        90.55,
+        90.55
+      ],
+      "source": "https://polyhaven.com/a/granite_tile"
+    },
+    "ph-marble-cliff-05": {
+      "label": "Grey marble rock photo, smoothed (Poly Haven Marble Cliff 05)",
+      "category": "stone",
+      "kind": "image",
+      "file": "polyhaven/files/marble_cliff_05/diffuse_2k.jpg",
+      "color": "#9a9690",
+      "repeatInches": [
+        110,
+        110
+      ],
+      "source": "https://polyhaven.com/a/marble_cliff_05",
+      "roughness": 0.15
+    },
+    "acg-marble-012": {
+      "label": "White marble, grey veins, polished (ambientCG Marble012)",
+      "category": "stone",
+      "kind": "image",
+      "file": "ambientcg/Marble012/color_2k.jpg",
+      "color": "#e8e7e4",
+      "tint": [
+        1.68,
+        1.6,
+        1.37
+      ],
+      "roughness": 0.12,
+      "repeatInches": [
+        96,
+        96
+      ],
+      "source": "https://ambientcg.com/a/Marble012"
+    },
+    "custom-wall-paint": {
+      "label": "Wall paint, any colour, light roller texture (customisable)",
+      "category": "paint",
+      "kind": "color",
+      "color": "#e8e4da",
+      "roughness": 0.9,
+      "normal": "ambientcg/PaintedPlaster017/normal_2k.jpg",
+      "normalStrength": 0.33,
+      "repeatInches": [
+        24,
+        24
+      ],
+      "custom": {
+        "color": "#e8e4da",
+        "gloss": 0.08
+      },
+      "source": "https://ambientcg.com/a/PaintedPlaster017"
+    },
+    "custom-cabinet-paint": {
+      "label": "Sprayed cabinet paint, any colour, very fine texture (customisable)",
+      "category": "paint",
+      "kind": "color",
+      "color": "#e8e4da",
+      "roughness": 0.6,
+      "normal": "ambientcg/PaintedPlaster017/normal_2k.jpg",
+      "normalStrength": 0.1,
+      "repeatInches": [
+        8,
+        8
+      ],
+      "custom": {
+        "color": "#e8e4da",
+        "gloss": 0.5
+      },
+      "source": "https://ambientcg.com/a/PaintedPlaster017"
+    },
+    "stainless-brushed": {
+      "label": "Brushed stainless with real brush lines (ambientCG Metal009)",
+      "category": "metal",
+      "kind": "image",
+      "file": "ambientcg/Metal009/color_2k.jpg",
+      "rough": "ambientcg/Metal009/color_2k.jpg",
+      "color": "#c9cac8",
+      "metalness": 1,
+      "roughness": 0.5,
+      "contrast": 1.0,
+      "tint": [
+        2.1,
+        2.1,
+        1.99
+      ],
+      "repeatInches": [
+        12.0,
+        12.0
+      ],
+      "source": "https://ambientcg.com/a/Metal009",
+      "brushed": true
+    },
+    "custom-brushed-metal": {
+      "label": "Brushed metal, any colour, real brush lines (customisable)",
+      "category": "metal",
+      "kind": "image",
+      "file": "ambientcg/Metal009/color_2k.jpg",
+      "rough": "ambientcg/Metal009/color_2k.jpg",
+      "photoAverage": [
+        0.2888,
+        0.2993,
+        0.3141
+      ],
+      "color": "#b59a62",
+      "metalness": 1,
+      "roughness": 0.8,
+      "contrast": 0.7,
+      "brushed": true,
+      "repeatInches": [
+        4,
+        3
+      ],
+      "custom": {
+        "color": "#b59a62"
+      },
+      "source": "https://ambientcg.com/a/Metal009"
     }
   }
 }

@@ -15,6 +15,20 @@
     const a = (k.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
     return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([dx, dz]) => [cx + dx * c - dz * s, cz + dx * s + dz * c]);
   };
+  // Outline of a rounded rectangle (r = corner radius) or an oval (r = 'oval') about 0,0: always 4 * 16 points, evenly matched
+  // between sizes so the rings of a basin line up.
+  const roundOutline = (hx, hz, r) => {
+    const pts = [], oval = r === 'oval', rx = oval ? hx : Math.min(r, hx, hz), rz = oval ? hz : rx;
+    for (const [sx, sz, a0] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]])
+      for (let i = 0; i < 16; i++) { const a = (a0 + i / (oval ? 16 : 15)) * Math.PI / 2; pts.push([sx * (hx - rx) + rx * Math.cos(a), sz * (hz - rz) + rz * Math.sin(a)]); }
+    return pts;
+  };
+  // Cutout outline: four corners, or rounded with "radius": <inches> | "oval"
+  const cutOutline = (k) => {
+    if (!k.radius) return rectCorners(k);
+    const cx = (k.x0 + k.x1) / 2, cz = (k.z0 + k.z1) / 2, a = (k.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    return roundOutline(Math.abs(k.x1 - k.x0) / 2, Math.abs(k.z1 - k.z0) / 2, k.radius).map(([dx, dz]) => [cx + dx * c - dz * s, cz + dx * s + dz * c]);
+  };
   CPR.FACING = FACING;
 
   const DEFAULTS = {
@@ -84,7 +98,14 @@
       parent.add(mesh);
       return mesh;
     }
-    const cyl = (r, len, m, seg) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg || 16), m); c.castShadow = true; return c; };
+    const cyl = (r, len, m, seg) => {
+      const geo = new THREE.CylinderGeometry(r, r, len, seg || 16);
+      if (m.userData.brushed) {   // brush lines run along the bar, at true size, instead of around it
+        const uv = geo.attributes.uv, rep = m.userData.repeat;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * len / rep[0], uv.getX(i) * 2 * Math.PI * r / rep[1]);
+      }
+      const c = new THREE.Mesh(geo, m); c.castShadow = true; return c;
+    };
     // Scale extrude/shape UVs (which are in inches) to the material's repeat size.
     function scaleUV(geo, m) {
       const rep = m.userData.repeat || [24, 24], uv = geo.attributes.uv;
@@ -315,39 +336,57 @@
       const L = x;
       const leftExposed = items[0] && items[0].type === 'end-panel';
       const rightExposed = items.length && items[items.length - 1].type === 'end-panel';
+      // end panels with toFloor run down to the floor; the base then sits between them
+      const leftFloor = leftExposed && items[0].toFloor === true;
+      const rightFloor = rightExposed && items[items.length - 1].toFloor === true;
+      const inL = leftFloor ? placed[0].x1 : null, inR = rightFloor ? placed[placed.length - 1].x0 : null;
+      const clipL = v => inL === null ? v : inL, clipR = v => inR === null ? v : inR;
 
       // ----- base -----
       const bi = baseInfo;
       if (bi.type === 'recessed') {
         const bp = bi.bandProjection, tr = bi.toeRecess, th = bi.toeHeight;
-        const bx0 = leftExposed ? -bp : 0, bx1 = rightExposed ? L + bp : L;
-        B(g, bx0, bx1, th, BASE - 0.3, 0, depth + T + bp, H);
-        B(g, bx0 - (leftExposed ? 0.2 : 0), bx1 + (rightExposed ? 0.2 : 0), BASE - 0.3, BASE, 0, depth + T + bp + 0.2, H);
-        B(g, leftExposed ? tr : 0, rightExposed ? L - tr : L, 0, th, 0, depth + T - tr, lib.get(CF.toeKick));
+        const bx0 = clipL(leftExposed ? -bp : 0), bx1 = clipR(rightExposed ? L + bp : L);
+        // decorative band + its small cap only when there is a band (bandHeight 0 = plain recessed toe, no bead)
+        if (BASE - th > 0.3) {
+          B(g, bx0, bx1, th, BASE - 0.3, 0, depth + T + bp, H);
+          B(g, bx0 - (leftExposed && !leftFloor ? 0.2 : 0), bx1 + (rightExposed && !rightFloor ? 0.2 : 0), BASE - 0.3, BASE, 0, depth + T + bp + 0.2, H);
+        }
+        // toe kicks always run their grain the long way (horizontal)
+        B(g, clipL(leftExposed ? tr : 0), clipR(rightExposed ? L - tr : L), 0, th, 0, depth + T - tr, lib.get(CF.toeKick, 'h'));
       } else if (bi.type === 'flush') {
         // base board flush with the door faces, with a recessed shadow reveal above it
-        B(g, 0, L, 0, bi.h, 0, depth + T, H);
-        B(g, leftExposed ? bi.recess : 0, rightExposed ? L - bi.recess : L, bi.h, BASE, 0, depth + T - bi.recess, lib.get(CF.toeKick));
+        B(g, clipL(0), clipR(L), 0, bi.h, 0, depth + T, H);
+        B(g, clipL(leftExposed ? bi.recess : 0), clipR(rightExposed ? L - bi.recess : L), bi.h, BASE, 0, depth + T - bi.recess, lib.get(CF.toeKick, 'h'));
       } else if (bi.type === 'applied') {
         // base moulding applied in front of the door plane, wrapping exposed ends
         const p = bi.projection;
         // board below, cap moulding on top (stacked, not overlapping, so their top faces never z-fight)
-        B(g, leftExposed ? -p : 0, rightExposed ? L + p : L, 0, bi.h - 0.5, 0, depth + T + p, H);
-        B(g, leftExposed ? -p - 0.15 : 0, rightExposed ? L + p + 0.15 : L, bi.h - 0.5, bi.h, 0, depth + T + p + 0.15, H);
-        B(g, 0, L, bi.h, BASE, 0, depth + T - 0.25, lib.get(CF.toeKick));
+        B(g, clipL(leftExposed ? -p : 0), clipR(rightExposed ? L + p : L), 0, bi.h - 0.5, 0, depth + T + p, H);
+        B(g, clipL(leftExposed ? -p - 0.15 : 0), clipR(rightExposed ? L + p + 0.15 : L), bi.h - 0.5, bi.h, 0, depth + T + p + 0.15, H);
+        B(g, clipL(0), clipR(L), bi.h, BASE, 0, depth + T - 0.25, lib.get(CF.toeKick, 'h'));
       }
+
+      // ----- rails: solid strips flush with the fronts, between end panels (rails: { top, bottom } in inches) -----
+      const rails = run.rails || {}, railTop = rails.top || 0, railBottom = rails.bottom || 0;
+      const rx0 = leftExposed ? placed[0].x1 : 0, rx1 = rightExposed ? placed[placed.length - 1].x0 : L;
+      if (railBottom > 0) B(g, rx0, rx1, BASE, BASE + railBottom, depth, depth + T, H);
+      if (railTop > 0) B(g, rx0, rx1, boxTop - railTop, boxTop, depth, depth + T, H);
 
       // ----- items -----
       for (const p of placed) {
         const it = p.it, w = p.x1 - p.x0;
         if (it.type === 'end-panel') {
           const isLeft = p.x0 === 0;
-          const ph = boxTop - BASE;
+          const py0 = it.toFloor === true ? 0 : BASE;
+          const ph = boxTop - py0;
           const panel = it.style === 'slat' ? slats(depth + T, ph, it) : it.style === 'slab' ? slab(depth + T, ph, it.beadRoute, it.grain) : shaker(depth + T, ph, it.stile ?? 3, it.beadRoute);
           panel.rotation.y = isLeft ? -Math.PI / 2 : Math.PI / 2;
-          panel.position.set(isLeft ? p.x0 + w : p.x0, BASE, isLeft ? 0 : depth + T);
-          if (w > T) B(g, isLeft ? p.x0 + T : p.x0, isLeft ? p.x1 : p.x1 - T, BASE, boxTop, 0, depth + T, V);
+          panel.position.set(isLeft ? p.x0 + w : p.x0, py0, isLeft ? 0 : depth + T);
+          if (w > T) B(g, isLeft ? p.x0 + T : p.x0, isLeft ? p.x1 : p.x1 - T, py0, boxTop, 0, depth + T, V);
           g.add(panel);
+          // edgeGrain 'vertical': the exposed front edge (where edge banding goes) shows grain running up
+          if (it.edgeGrain === 'vertical') B(g, p.x0, p.x1, py0, boxTop, depth + T - 0.05, depth + T + 0.01, V);
           continue;
         }
         if (it.type === 'filler') { B(g, p.x0, p.x1, BASE, boxTop, 0, depth + T, V); continue; }
@@ -366,7 +405,7 @@
         }
         if (it.type !== 'cabinet') continue;
         const lInset = it.inset?.[0] ?? D.reveal / 2, rInset = it.inset?.[1] ?? D.reveal / 2;
-        layoutRows(g, it.rows, p.x0 + lInset, p.x1 - rInset, BASE + D.frontMargin, boxTop - D.frontMargin, depth, `run ${run.id} item ${it.id || it.label || ''}`);
+        layoutRows(g, it.rows, p.x0 + lInset, p.x1 - rInset, BASE + railBottom + D.frontMargin, boxTop - railTop - D.frontMargin, depth, `run ${run.id} item ${it.id || it.label || ''}`);
       }
 
       // ----- light rail / under-cabinet LEDs (wall runs) -----
@@ -428,8 +467,10 @@
         // polygon top: extrude a Shape (x, z) downward from top; cutouts become holes and must sit inside
         const shape = new THREE.Shape(c.outline.map(([x, z]) => new THREE.Vector2(x, -z)));
         for (const k of cuts) {
-          const h = new THREE.Path(rectCorners(k).map(([x, z]) => new THREE.Vector2(x, -z)));
-          shape.holes.push(h);
+          // holes must wind the opposite way to the outline, or the stone edge inside the cutout faces inward and vanishes
+          const pts = cutOutline(k).map(([x, z]) => new THREE.Vector2(x, -z));
+          if (THREE.ShapeUtils.isClockWise(pts) === THREE.ShapeUtils.isClockWise(shape.getPoints())) pts.reverse();
+          shape.holes.push(new THREE.Path(pts));
         }
         const geo = new THREE.ExtrudeGeometry(shape, { depth: th - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, steps: 1 });
         scaleUV(geo, m);
@@ -457,7 +498,7 @@
       }
       if (!(num(c.x0) && num(c.x1) && num(c.z0) && num(c.z1))) throw new Error('needs x0, x1, z0, z1 or an outline');
       const crossing = cuts.some((k) => k.x0 <= c.x0 || k.x1 >= c.x1 || k.z0 <= c.z0 || k.z1 >= c.z1);
-      if (!crossing && bevel > 0) {
+      if (!crossing && (bevel > 0 || cuts.some((k) => k.radius))) {
         return buildCounter({ ...c, outline: [[c.x0, c.z0], [c.x1, c.z0], [c.x1, c.z1], [c.x0, c.z1]], x0: undefined, waterfall: rectWaterfallEdges(c) });
       }
       for (const cell of rectCells(c.x0, c.x1, c.z0, c.z1, cuts)) B(scene, cell.x0, cell.x1, top - th, top, cell.z0, cell.z1, m);
@@ -490,6 +531,27 @@
             // bowl built around its centre in a group, so "angle" (degrees, as for counter cutouts) can turn it
             const scx = (o.x0 + o.x1) / 2, scz = (o.z0 + o.z1) / 2, hx = Math.abs(o.x1 - o.x0) / 2, hz = Math.abs(o.z1 - o.z0) / 2;
             const sg = new THREE.Group(); sg.position.set(scx, 0, scz); sg.rotation.y = -(o.angle || 0) * Math.PI / 180; scene.add(sg);
+            if (o.shape === 'rounded' || o.shape === 'oval') {
+              // moulded basin: rings from the rim down, sides easing into a curved bottom that falls gently to the drain
+              const r = o.shape === 'oval' ? 'oval' : (o.radius ?? 4.5), small = Math.min(hx, hz), curve = Math.min(o.bottomRadius ?? 3, dp * 0.8, small * 0.6);
+              const rings = [[-0.12, 0], [0, -0.05]], lean = 0.35, dish = 0.35, dr = typeof o.drain === 'object' && o.drain ? o.drain : {}, rd = (dr.diameter ?? 2.25) / 2;
+              for (let i = 1; i <= 4; i++) rings.push([lean * i / 4, -(dp - dish - curve) * i / 4]);
+              for (let i = 1; i <= 12; i++) { const a = i / 12 * Math.PI / 2; rings.push([lean + curve * (1 - Math.cos(a)), -(dp - dish - curve) - curve * Math.sin(a)]); }
+              const pos = [], uv = [], idx = [], N = 64, rep = m.userData.repeat || [24, 24], add = (pts, y) => pts.forEach(([x, z]) => { pos.push(x, y, z); uv.push(x / rep[0], (z + y) / rep[1]); });
+              for (const [inset, y] of rings) add(roundOutline(hx - inset, hz - inset, r === 'oval' ? r : Math.max(r - inset, 1.2)), y);
+              const [li, ly] = rings[rings.length - 1], from = roundOutline(hx - li, hz - li, r === 'oval' ? r : Math.max(r - li, 1.2)), to = roundOutline(rd, rd, 'oval');
+              for (let i = 1; i <= 8; i++) { const t = i / 8; add(from.map((p, j) => [p[0] + (to[j][0] - p[0]) * t, p[1] + (to[j][1] - p[1]) * t]), ly - dish * t * t); }
+              const R = pos.length / 3 / N;
+              for (let a = 0; a < R - 1; a++) for (let j = 0; j < N; j++) { const k = (j + 1) % N, p = a * N + j, q = a * N + k; idx.push(p, p + N, q, q, p + N, q + N); }
+              const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+              geo.setIndex(idx); geo.computeVertexNormals();
+              const bowl = new THREE.Mesh(geo, m); bowl.position.y = rim; bowl.receiveShadow = true; sg.add(bowl);
+              if (o.drain !== false) {
+                const dm = lib.get(dr.material || 'stainless'), dx = dr.position ? dr.position[0] - scx : 0, dz = dr.position ? dr.position[1] - scz : 0;
+                for (const [rad, h, y] of [[rd + 0.08, 0.08, 0.04], [rd * 0.72, 0.14, 0.15]]) { const d = cyl(rad, h, dm, 40); d.position.set(dx, rim - dp + y, dz); d.receiveShadow = true; sg.add(d); }
+              }
+              break;
+            }
             B(sg, -hx, hx, rim - dp, rim - dp + 0.2, -hz, hz, m);
             B(sg, -hx, -hx + t, rim - dp, rim, -hz, hz, m); B(sg, hx - t, hx, rim - dp, rim, -hz, hz, m);
             B(sg, -hx, hx, rim - dp, rim, -hz, -hz + t, m); B(sg, -hx, hx, rim - dp, rim, hz - t, hz, m);
@@ -507,10 +569,50 @@
           }
           case 'faucet': {
             const m = lib.get(o.material || 'stainless'), g = new THREE.Group();
+            if (o.style === 'widespread') {
+              // separate spout and two handles: height, reach (spout forward) and spread (handle to handle) in inches
+              const h = o.height ?? 9.5, reach = o.reach ?? 5.5, sp = o.spread ?? 8, r = 0.4, a = Math.min(reach / 2, h * 0.4);
+              const put = (c, x, y, z) => { c.position.set(x, y, z || 0); c.receiveShadow = true; g.add(c); };
+              put(cyl(0.95, 0.2, m, 32), 0, 0.1); put(cyl(0.62, 2.1, m, 32), 0, 1.25);
+              const path = new THREE.CurvePath(), v = (y, z) => new THREE.Vector3(0, y, z), top = h - r - a;
+              path.add(new THREE.LineCurve3(v(2.2, 0), v(top, 0)));
+              const arc = []; for (let i = 0; i <= 24; i++) { const t = Math.PI * i / 24; arc.push(v(top + a * Math.sin(t), reach / 2 - Math.cos(t) * reach / 2)); }
+              path.add(new THREE.CatmullRomCurve3(arc)); path.add(new THREE.LineCurve3(v(top, reach), v(top - 0.9, reach)));
+              const geo = new THREE.TubeGeometry(path, 120, r, 24);
+              if (m.userData.brushed) { const uv = geo.attributes.uv, len = path.getLength(), rep = m.userData.repeat; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * len / rep[0], uv.getY(i) * 2 * Math.PI * r / rep[1]); }
+              put(new THREE.Mesh(geo, m), 0, 0); g.children[g.children.length - 1].castShadow = true;
+              const tip = new THREE.Mesh(new THREE.CircleGeometry(r, 24), lib.get('sink-drain')); tip.rotation.x = Math.PI / 2; tip.position.set(0, top - 0.9, reach); g.add(tip);
+              for (const s of [-1, 1]) { put(cyl(0.85, 0.2, m, 32), s * sp / 2, 0.1); put(cyl(0.58, 2.9, m, 32), s * sp / 2, 1.65); }
+              g.position.set(...o.position); g.rotation.y = faceRot[o.facing || 'S']; scene.add(g);
+              break;
+            }
             const stem = cyl(0.6, 9, m, 24); stem.position.y = 4.5; g.add(stem);
             const curve = new THREE.CatmullRomCurve3([[0, 9, 0], [0, 13, 0], [0, 15.2, 1.5], [0, 15, 4.5], [0, 13, 6.2], [0, 11.5, 6.4]].map((v) => new THREE.Vector3(...v)));
             const neck = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.45, 16), m); neck.castShadow = true; g.add(neck);
             const lev = cyl(0.18, 3, m, 12); lev.position.set(1.5, 6.5, 0); lev.rotation.z = Math.PI / 2.3; g.add(lev);
+            g.position.set(...o.position); g.rotation.y = faceRot[o.facing || 'S']; scene.add(g);
+            break;
+          }
+          case 'toilet': {
+            // close-coupled elongated toilet. position = [x centre, floor y, z of the wall face behind it];
+            // facing = the direction the bowl points (into the room). Lid shown closed.
+            const m = lib.get(o.material || 'porcelain-white'), g = new THREE.Group();
+            const mesh = (geo) => { const x = new THREE.Mesh(geo, m); x.castShadow = true; x.receiveShadow = true; g.add(x); return x; };
+            const TW = o.tankWidth ?? 19.5, TT = o.tankTop ?? 30, RIM = o.rimHeight ?? 15.5, gap = 0.5;
+            const bz = gap + 8 + 10;                       // bowl centre: tank depth 8 + half the elongated bowl
+            const ped = new THREE.CylinderGeometry(4.1, 4.9, RIM - 6, 40); ped.scale(1, 1, 1.55);
+            mesh(ped).position.set(0, (RIM - 6) / 2, bz - 1.5);
+            const bowl = new THREE.SphereGeometry(7.4, 48, 20, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); bowl.scale(1, 0.85, 1.38);
+            mesh(bowl).position.set(0, RIM, bz);
+            const seat = new THREE.TorusGeometry(6.4, 1.0, 14, 56); seat.rotateX(Math.PI / 2); seat.scale(1, 0.6, 1.36);
+            mesh(seat).position.set(0, RIM + 0.6, bz);
+            const lid = new THREE.CylinderGeometry(7.5, 7.5, 0.7, 56); lid.scale(1, 1, 1.36);
+            mesh(lid).position.set(0, RIM + 1.55, bz);
+            B(g, -4.5, 4.5, RIM - 7, RIM + 0.5, gap + 1, gap + 10, m);                 // neck between bowl and tank
+            B(g, -TW / 2, TW / 2, RIM + 0.5, TT - 1, gap, gap + 8, m);                 // tank
+            B(g, -TW / 2 - 0.3, TW / 2 + 0.3, TT - 1, TT, gap - 0.2, gap + 8.4, m);   // tank lid
+            const hm = lib.get(o.handleMaterial || 'satin-nickel');
+            const h = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.5, 0.4), hm); h.position.set(-TW / 2 + 2.4, TT - 3, gap + 8.25); g.add(h);
             g.position.set(...o.position); g.rotation.y = faceRot[o.facing || 'S']; scene.add(g);
             break;
           }
@@ -530,7 +632,7 @@
           case 'tube-shelving': buildShelving(o); break;
           case 'rangetop': buildRangetop(o); break;
           case 'hood': buildHood(o); break;
-          case 'ceiling': buildCeiling(o); break;
+          case 'ceiling': if (job.ceilings === true) buildCeiling(o); break;   // off unless the job sets "ceilings": true
           case 'led-strip': ledStrip(scene, o.from, o.to, o, o.facing || 'down'); break;
           case 'shelf': buildShelf(o); break;
           case 'leg': buildLeg(o); break;
@@ -599,8 +701,7 @@
           box(op.a0, op.a1, op.y0, op.y1, gd - 0.875, gd + 0.875, lib.get(op.panelMaterial || (op.frame && op.frame.material) || 'black-steel'));
         } else if (op.glass !== false) {
           if (op.shape) polyGlass(); else box(op.a0, op.a1, op.y0, op.y1, gd - 0.1, gd + 0.1, lib.get(op.glassMaterial || 'clear-glass'));
-          const sd = fOut - dir * 25;
-          box(op.a0 - 20, op.a1 + 20, op.y0 - 20, op.y1 + 20, sd, sd - dir * 1, lib.get('window-sky'));
+          // nothing is placed behind the glass: windows show the sky or the page background
         }
         if (op.jamb) {
           const jm = lib.get(op.jamb), j = 0.4;
@@ -872,8 +973,14 @@
     const c = bb.isEmpty() ? new THREE.Vector3() : bb.getCenter(new THREE.Vector3());
     const size = bb.isEmpty() ? new THREE.Vector3(200, 100, 200) : bb.getSize(new THREE.Vector3());
     const reach = Math.max(150, Math.max(size.x, size.z) * 0.75 + 30);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xa59e90, 0.3));
-    const sunDir = job.lighting?.sunFrom || [-1, 1.4, -0.4];
+    // With a sky picture (lighting.sky) the picture itself is the soft light, so the stand-in hemisphere and fill lights are left out.
+    const sky = job.lighting?.sky ? lib.defs[job.lighting.sky] : null;
+    if (!sky) scene.add(new THREE.HemisphereLight(0xffffff, 0xa59e90, 0.3));
+    let sunDir = job.lighting?.sunFrom || [-1, 1.4, -0.4];
+    if (sky && sky.sun) {   // keep the job's compass direction, take the height from the sun in the picture
+      const el = (0.5 - sky.sun[1]) * Math.PI, hl = Math.hypot(sunDir[0], sunDir[2]) || 1;
+      sunDir = [(sunDir[0] / hl) * Math.cos(el) * 1.6, Math.sin(el) * 1.6, (sunDir[2] / hl) * Math.cos(el) * 1.6];
+    }
     const sun = new THREE.DirectionalLight(0xfff3e2, job.lighting?.sun ?? 1.1);
     const dist = Math.max(160, reach * 1.2);
     sun.position.set(c.x + sunDir[0] * dist, sunDir[1] * dist, c.z + sunDir[2] * dist);
@@ -883,14 +990,29 @@
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.4;
     scene.add(sun, sun.target);
     const fill = new THREE.DirectionalLight(0xeef2ff, 0.35);
-    fill.position.set(c.x - 200, 90, c.z + 160); scene.add(fill);
+    fill.position.set(c.x - 200, 90, c.z + 160); if (!sky) scene.add(fill);
 
     // ---------- floor ----------
     const fl = job.floor || {};
     if (fl.visible !== false) {
-      const fsize = fl.size || Math.max(600, Math.max(size.x, size.z) * 3);
-      const f = new THREE.Mesh(new THREE.PlaneGeometry(fsize, fsize), lib.get(fl.material || 'floor-neutral'));
-      f.rotation.x = -Math.PI / 2; f.position.set(...(fl.center || [c.x, 0, c.z])); f.receiveShadow = true; scene.add(f);
+      // The floor stops at the outside of the walls. On a side with no wall it stops where the side walls end,
+      // or OPEN inches past the cabinets when there are no side walls. No walls at all, or "extend": true: one big square.
+      const OPEN = 60, walls = (job.objects || []).filter((o) => o.type === 'wall' && o.min && o.max);
+      const fsize = fl.size || Math.max(600, Math.max(size.x, size.z) * 3), fc = fl.center || [c.x, 0, c.z];
+      let r = { x0: fc[0] - fsize / 2, x1: fc[0] + fsize / 2, z0: fc[2] - fsize / 2, z1: fc[2] + fsize / 2 };
+      if (fl.bounds) r = fl.bounds;
+      else if (walls.length && !fl.extend) {
+        r = { x0: bb.min.x, x1: bb.max.x, z0: bb.min.z, z1: bb.max.z };
+        for (const [ax, i] of [['x', 0], ['z', 2]]) {
+          const runsAlong = (w) => Math.abs(w.max[i] - w.min[i]) > Math.abs(w.max[2 - i] - w.min[2 - i]);
+          if (walls.some(runsAlong)) continue;
+          const lo = Math.min(...walls.map((w) => Math.min(w.min[i], w.max[i]))), hi = Math.max(...walls.map((w) => Math.max(w.min[i], w.max[i])));
+          if (r[ax + '0'] < lo - 1) r[ax + '0'] -= OPEN;
+          if (r[ax + '1'] > hi + 1) r[ax + '1'] += OPEN;
+        }
+      }
+      const f = B(scene, r.x0, r.x1, -0.5, 0, r.z0, r.z1, lib.get(fl.material || 'floor-neutral'));   // a box, so tiles and boards are drawn at real size
+      if (f) f.castShadow = false;
     }
 
     // ---------- automatic views (overview + one per compass direction), used when job.views is missing or job.autoViews is true ----------
@@ -914,5 +1036,188 @@
     }
 
     return { scene, warnings, runs: runInfo, autoViews };
+  };
+})();
+
+// ---------- soft shadows ----------
+// Sky and room light reaches every surface equally unless something works out what blocks it. This pass looks at the
+// depth of the picture around each point and darkens only that soft light in corners, gaps and under overhangs;
+// direct sun and lamps are left alone. On in the realistic style; "lighting": { "softShadows": false } turns it off, a number sets the strength (1 = normal).
+(function () {
+  window.CPR = window.CPR || {};
+  CPR.createSoftShadows = function (renderer, scene, opts) {
+    if (!renderer.capabilities.isWebGL2) return null;
+    const open = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); open.needsUpdate = true;   // "nothing blocked" until the first update
+    const shared = { cprAO: { value: open }, cprAORes: { value: new THREE.Vector2(1, 1) }, cprAOAmt: { value: 1 } };
+    const seen = new Set();
+    scene.traverse((o) => {
+      for (const m of [].concat(o.material || [])) {
+        if (!m.isMeshStandardMaterial || m.transparent || seen.has(m)) continue;
+        seen.add(m);
+        const prev = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null, key = m.customProgramCacheKey();
+        m.onBeforeCompile = (shader, r) => {
+          if (prev) prev(shader, r);
+          Object.assign(shader.uniforms, shared);
+          shader.fragmentShader = 'uniform sampler2D cprAO;\nuniform vec2 cprAORes;\nuniform float cprAOAmt;\n' + shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+            float cprOpen = mix(1.0, texture2D(cprAO, gl_FragCoord.xy / cprAORes).r, cprAOAmt);
+            reflectedLight.indirectDiffuse *= cprOpen;
+            reflectedLight.indirectSpecular *= mix(1.0, cprOpen, 0.8);`);
+        };
+        m.customProgramCacheKey = () => 'cpr-soft|' + key;
+        m.needsUpdate = true;
+      }
+    });
+
+    const rt = (depth) => {
+      const t = new THREE.WebGLRenderTarget(1, 1, { minFilter: depth ? THREE.NearestFilter : THREE.LinearFilter, magFilter: depth ? THREE.NearestFilter : THREE.LinearFilter });
+      if (depth) { t.depthTexture = new THREE.DepthTexture(1, 1); t.depthTexture.type = THREE.UnsignedIntType; }
+      return t;
+    };
+    const geoT = rt(true), aoT = rt(false), outT = rt(false);
+    const normals = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }); normals.toneMapped = false;
+    const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+    const common = `
+      varying vec2 vUv; uniform sampler2D tDepth, tNormal; uniform mat4 proj, projInv; uniform vec2 px;
+      vec3 viewPos(vec2 uv){ vec4 p = projInv * vec4(vec3(uv, texture2D(tDepth, uv).r) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }`;
+    const uni = { tDepth: { value: geoT.depthTexture }, tNormal: { value: geoT.texture }, proj: { value: new THREE.Matrix4() }, projInv: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() } };
+    const aoM = new THREE.ShaderMaterial({
+      uniforms: { ...uni, radius: { value: opts.radius || 26 }, strength: { value: opts.strength ?? 1 } }, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false,
+      defines: { N: opts.samples || 20 },
+      fragmentShader: common + `
+      uniform float radius, strength;
+      void main(){
+        if (texture2D(tDepth, vUv).r >= 1.0) { gl_FragColor = vec4(1.0); return; }
+        vec3 P = viewPos(vUv), n = normalize(texture2D(tNormal, vUv).xyz * 2.0 - 1.0);
+        vec3 t = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0))), b = cross(n, t);
+        float spin = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float jit = fract(spin * 7.31), bias = 0.06 + 0.0012 * -P.z, hid = 0.0;
+        P += n * bias;
+        for (int i = 0; i < N; i++) {
+          float u = (float(i) + 0.5) / float(N), a = float(i) * 2.3999632 + spin;
+          vec3 d = t * (cos(a) * sqrt(u)) + b * (sin(a) * sqrt(u)) + n * sqrt(1.0 - u);          // cosine weighted: grazing light counts less
+          float k = fract(float(i) * 0.618034 + jit), r = radius * mix(0.02, 1.0, k * k);
+          vec3 s = P + d * r; vec4 c = proj * vec4(s, 1.0); vec2 uv = c.xy / c.w * 0.5 + 0.5;
+          if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) continue;
+          float gap = viewPos(uv).z - s.z;                                                       // > 0: something sits in front of the sample
+          if (gap > bias) hid += 1.0 - smoothstep(r * 1.5 + 1.0, r * 4.0 + 3.0, gap);              // far in front = unrelated object
+        }
+        gl_FragColor = vec4(vec3(pow(1.0 - hid / float(N), 1.35 * strength)), 1.0);
+      }` });
+    const blM = new THREE.ShaderMaterial({
+      uniforms: { ...uni, tAO: { value: aoT.texture } }, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false,
+      defines: { R: opts.blur || 3 },
+      fragmentShader: common + `
+      uniform sampler2D tAO;
+      void main(){
+        vec3 P = viewPos(vUv), n = texture2D(tNormal, vUv).xyz * 2.0 - 1.0; float sum = 0.0, w = 0.0;
+        for (int y = -R; y <= R; y++) for (int x = -R; x <= R; x++) {
+          vec2 uv = vUv + vec2(float(x), float(y)) * px;
+          float off = abs(dot(viewPos(uv) - P, n));                                              // stay on the same flat surface
+          float k = exp(-float(x * x + y * y) / 9.0) * exp(-off * 3.0) * pow(max(dot(n, texture2D(tNormal, uv).xyz * 2.0 - 1.0), 0.0), 8.0) + 1e-5;
+          sum += texture2D(tAO, uv).r * k; w += k;
+        }
+        gl_FragColor = vec4(vec3(sum / w), 1.0);
+      }` });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false;
+    const qs = new THREE.Scene(); qs.add(quad); const qc = new THREE.Camera();
+    const hide = []; scene.traverse((o) => { if (o.isMesh && [].concat(o.material).some((m) => m.transparent || m.depthWrite === false)) hide.push(o); });
+    const size = new THREE.Vector2(), last = new THREE.Matrix4(), lastP = new THREE.Matrix4(); let lastKey = '';
+
+    return {
+      amount: shared.cprAOAmt,   // 0..1, lets a slow phone fade the effect out while the view moves
+      // Call just before drawing the scene. Does nothing while the camera stands still.
+      update(camera) {
+        renderer.getDrawingBufferSize(size); shared.cprAORes.value.copy(size);
+        const f = opts.full ? 1 : 1 / renderer.getPixelRatio(), w = Math.max(1, Math.round(size.x * f)), h = Math.max(1, Math.round(size.y * f)), key = w + 'x' + h;
+        camera.updateMatrixWorld();
+        if (key === lastKey && last.equals(camera.matrixWorld) && lastP.equals(camera.projectionMatrix)) return;
+        if (key !== lastKey) [geoT, aoT, outT].forEach((t) => t.setSize(w, h));
+        lastKey = key; last.copy(camera.matrixWorld); lastP.copy(camera.projectionMatrix);
+        uni.proj.value.copy(camera.projectionMatrix); uni.projInv.value.copy(camera.projectionMatrixInverse); uni.px.value.set(1 / w, 1 / h);
+        const bg = scene.background, was = hide.map((o) => o.visible);
+        hide.forEach((o) => { o.visible = false; }); scene.background = null; scene.overrideMaterial = normals;
+        renderer.setRenderTarget(geoT); renderer.clear(); renderer.render(scene, camera);
+        scene.overrideMaterial = null; scene.background = bg; hide.forEach((o, i) => { o.visible = was[i]; });
+        quad.material = aoM; renderer.setRenderTarget(aoT); renderer.render(qs, qc);
+        quad.material = blM; renderer.setRenderTarget(outT); renderer.render(qs, qc);
+        renderer.setRenderTarget(null); shared.cprAO.value = outT.texture;
+      },
+    };
+  };
+})();
+
+// ---------- room reflections ----------
+// The sky (or the built-in light box) keeps lighting the room. For the mirror-like part of the light, shiny surfaces look
+// up a 360 degree snapshot of the room itself, taken once when the page opens, so it costs almost nothing while moving.
+// The snapshot is fitted to the room's box, so reflections of walls land about where they should; objects standing in the
+// middle of the room are approximate. On in the realistic style; "lighting": { "roomReflections": false } turns it off.
+(function () {
+  window.CPR = window.CPR || {};
+  CPR.createRoomReflections = function (renderer, scene, pmrem) {
+    const u = {
+      cprRoom: { value: scene.environment }, cprRoomOn: { value: 0 },
+      cprRoomAt: { value: new THREE.Vector3() }, cprRoomMin: { value: new THREE.Vector3() }, cprRoomMax: { value: new THREE.Vector3() },
+    };
+    const LINE = 'vec4 envMapColor = textureCubeUV( envMap, reflectVec, roughness );';
+    const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment;
+    if (!chunk.includes(LINE)) return null;
+    const seen = new Set(), boxes = [], room = new THREE.Box3();
+    scene.updateMatrixWorld(true);
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = [].concat(o.material);
+      if (!mats.some((m) => m.isMeshStandardMaterial)) return;
+      const b = new THREE.Box3().setFromObject(o); boxes.push(b); room.union(b);
+      for (const m of mats) {
+        if (!m.isMeshStandardMaterial || seen.has(m)) continue;
+        seen.add(m);
+        const prev = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null, key = m.customProgramCacheKey();
+        m.onBeforeCompile = (shader, r) => {
+          if (prev) prev(shader, r);
+          Object.assign(shader.uniforms, u);
+          shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',
+            'uniform sampler2D cprRoom; uniform float cprRoomOn; uniform vec3 cprRoomAt, cprRoomMin, cprRoomMax;\n' + chunk.replace(LINE, `
+            vec4 envMapColor;
+            if (cprRoomOn > 0.5) {
+              vec3 at = cameraPosition + inverseTransformDirection(-vViewPosition, viewMatrix) * length(vViewPosition);
+              vec3 far3 = (mix(cprRoomMin, cprRoomMax, step(0.0, reflectVec)) - at) / (reflectVec + vec3(1e-5) * (step(0.0, reflectVec) * 2.0 - 1.0));
+              float hit = min(far3.x, min(far3.y, far3.z));                       // distance to the side of the room the reflection points at
+              float inside = smoothstep(0.2, 1.0, hit);                           // outer faces look away from the room: sky only
+              vec3 dir = normalize(mix(reflectVec, normalize(at + reflectVec * hit - cprRoomAt), inside));
+              envMapColor = vec4(textureCubeUV(cprRoom, dir, roughness).rgb / 0.45, 1.0);
+              if (inside < 1.0) envMapColor = mix(textureCubeUV(envMap, reflectVec, roughness), envMapColor, inside);
+            } else envMapColor = textureCubeUV(envMap, reflectVec, roughness);`));
+        };
+        m.customProgramCacheKey = () => 'cpr-room|' + key;
+        m.needsUpdate = true;
+      }
+    });
+    if (room.isEmpty()) return null;
+
+    return {
+      // Take the snapshot. Call once, after the soft shadows are set up and before the first frame.
+      snapshot() {
+        // Stand near the middle of the room at about eye height, in the spot with the most free space around it.
+        const c = room.getCenter(new THREE.Vector3()), s = room.getSize(new THREE.Vector3()), p = new THREE.Vector3();
+        let best = -1;
+        for (let i = -4; i <= 4; i++) for (let k = -4; k <= 4; k++) for (const y of [54, 64]) {
+          p.set(c.x + s.x * i / 12, room.min.y + Math.min(y, s.y * 0.7), c.z + s.z * k / 12);
+          let d = 1e9; for (const b of boxes) d = Math.min(d, b.distanceToPoint(p));
+          d = Math.min(d, 30) - (Math.abs(i) + Math.abs(k)) * 0.8;
+          if (d > best) { best = d; u.cprRoomAt.value.copy(p); }
+        }
+        const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter });   // 256 = the size of the sky lookup, they share code
+        const cam = new THREE.CubeCamera(1, 3000, rt); cam.position.copy(u.cprRoomAt.value); cam.updateMatrixWorld(true);
+        const bg = scene.background, bi = scene.backgroundIntensity, domes = [];
+        scene.traverse((o) => { if (o.isMesh && o.visible && [].concat(o.material).every((m) => m.isMeshBasicMaterial && m.side === THREE.BackSide)) domes.push(o); });
+        domes.forEach((o) => { o.visible = false; });
+        scene.background = scene.environment; scene.backgroundIntensity = 0.45;   // same sky strength the materials use
+        cam.update(renderer, scene);
+        scene.background = bg; scene.backgroundIntensity = bi; domes.forEach((o) => { o.visible = true; });
+        u.cprRoom.value = pmrem.fromCubemap(rt.texture).texture;
+        u.cprRoomMin.value.copy(room.min); u.cprRoomMax.value.copy(room.max); u.cprRoomOn.value = 1;
+        rt.dispose();
+      },
+    };
   };
 })();

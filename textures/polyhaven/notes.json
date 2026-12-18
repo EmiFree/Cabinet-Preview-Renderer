@@ -1,0 +1,32 @@
+{
+  "_comment": "Your own notes on Poly Haven textures, by texture id. Never changed by a refresh. Each entry may have description, shopMaterial and tags. Edit here or with: tools/polyhaven.py note <id>",
+  "notes": {
+    "cherry_veneer": {
+      "shopMaterial": "Plain sawn maple",
+      "description": "Pale cream. Sold as cherry by Poly Haven but color-corrected to look like maple. Renderer material: ph-cherry-veneer (judged by eye).",
+      "tags": [
+        "plain-sawn",
+        "maple",
+        "cabinet"
+      ]
+    },
+    "oak_veneer_02": {
+      "shopMaterial": "Rift white oak",
+      "description": "Natural light tan, straight grain. Renderer material: ph-oak-veneer-02 (color-corrected, judged by eye).",
+      "tags": [
+        "rift",
+        "white-oak",
+        "cabinet"
+      ]
+    },
+    "walnut_veneer": {
+      "shopMaterial": "Plain sawn walnut",
+      "description": "Warm brown, cathedral grain. Renderer material: ph-walnut-veneer (original color).",
+      "tags": [
+        "plain-sawn",
+        "walnut",
+        "cabinet"
+      ]
+    }
+  }
+}

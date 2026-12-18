@@ -229,10 +229,11 @@
       if (!base) throw new Error(`Job material "${id}": base "${inst.base}" is not in textures/registry.json.`);
       if (!base.custom) throw new Error(`Job material "${id}": base "${inst.base}" is not customisable (no "custom" block).`);
       defs[id] = CPR.applyCustom(base, inst);
+      defs[id].picturesOf = inst.base;
     }
     for (const [id, d] of Object.entries(regDefs)) if (d.custom) defs[id] = CPR.applyCustom(d, {}); // defaults when used directly
     const cache = {};
-    const loader = new THREE.TextureLoader();
+    const loader = new THREE.TextureLoader(), pending = [];
 
     // Registry colours are ordinary sRGB hex values (as picked from a swatch); the renderer works in linear light.
     const srgb = (c) => new THREE.Color(c || '#cccccc').convertSRGBToLinear();
@@ -241,6 +242,27 @@
       const def = defs[id];
       if (!def) throw new Error(`Unknown material "${id}". Add it to textures/registry.json, define it in the job's "materials", or fix the job file.`);
       const common = { envMapIntensity: 0.45, roughness: def.roughness ?? 0.6, metalness: def.metalness ?? 0 };
+      // "grain": "h" = the grain runs sideways in the picture, so it is turned to stand upright.
+      const turn = (orientation === 'h') !== (def.grain === 'h');
+      const load = (key, file) => {
+        let tex;
+        pending.push(new Promise((ok, bad) => { tex = loader.load(imageSource(key, { file }), (t) => {
+          const im = t.image, k = (CPR.maxTexture || 1e9) / Math.max(im.width, im.height);   // phones: smaller copy, a quarter of the memory
+          if (k < 1) {
+            const cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+            const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, cv.width, cv.height); t.image = cv; t.needsUpdate = true;
+          }
+          ok();
+        }, undefined, () => bad(new Error(`Could not load the picture ${file} for material "${id}".`))); }));
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
+        if (turn) { tex.center.set(0.5, 0.5); tex.rotation = Math.PI / 2; }
+        return tex;
+      };
+      const surface = () => {   // optional relief and sheen pictures
+        if (def.normal) { m.normalMap = load(pics + '|normal', def.normal); m.normalScale.setScalar(def.normalStrength ?? 1); }
+        if (def.rough) { m.roughnessMap = load(pics + '|rough', def.rough); m.roughness = def.roughness ?? 1; }
+      };
+      const pics = def.picturesOf || id;   // a job's copy of a base uses the base's pictures
       let m;
       switch (def.kind) {
         case 'procedural': {
@@ -251,29 +273,43 @@
           break;
         }
         case 'image': {
-          const tex = loader.load(imageSource(id, def));
-          tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
-          if (orientation === 'h') { tex.center.set(0.5, 0.5); tex.rotation = Math.PI / 2; }
-          m = new THREE.MeshStandardMaterial({ ...common, map: tex });
+          // file = colour; optional normal (OpenGL style) and rough pictures add surface relief and sheen.
+          const map = load(pics, def.file); map.encoding = THREE.sRGBEncoding;
+          m = new THREE.MeshStandardMaterial({ ...common, map });
+          if (def.tint) m.color.setRGB(...def.tint);   // brighten or shift the picture's colour: [red, green, blue] multipliers, 1 = unchanged
+          else if (def.photoAverage) { const c = srgb(def.color), a = def.photoAverage; m.color.setRGB(c.r / a[0], c.g / a[1], c.b / a[2]); }   // any colour: the picture only adds its lines
+          if (def.contrast && def.contrast !== 1) {
+            // contrast > 1 makes grain or veins stand out around the picture's own average colour (read from its smallest mipmap)
+            m.onBeforeCompile = (shader) => {
+              shader.uniforms.cprContrast = { value: def.contrast };
+              shader.fragmentShader = 'uniform float cprContrast;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+                vec4 cprTex = texture2D(map, vUv);
+                vec3 cprAvg = max(texture2D(map, vUv, 15.9).rgb, vec3(0.001));
+                diffuseColor.rgb *= cprAvg * pow(max(cprTex.rgb, vec3(0.001)) / cprAvg, vec3(cprContrast));`);
+            };
+          }
+          surface();
           break;
         }
         case 'metal':
           m = new THREE.MeshStandardMaterial({ ...common, color: srgb(def.color), metalness: def.metalness ?? 1 });
+          surface();
           break;
         case 'glass':
           m = new THREE.MeshStandardMaterial({ color: srgb(def.color), roughness: 0.05, metalness: 0, transparent: true, opacity: def.opacity ?? 0.28 });
           break;
         case 'sky':
-          m = new THREE.MeshBasicMaterial({ color: srgb(def.color) });
-          break;
+          throw new Error(`"${id}" is a sky picture: use it as "lighting": { "sky": "${id}" }, not as a surface material.`);
         case 'color':
         default:
           m = new THREE.MeshStandardMaterial({ ...common, color: srgb(def.color) });
+          surface();   // paint keeps its exact colour; only the relief comes from a picture
       }
       const rep = def.repeatInches || [24, 24];
       m.userData.repeat = rep.slice();
       if (orientation === 'h' && def.kind === 'procedural' && GRAIN_GENERATORS.has(def.generator)) m.userData.repeat = [rep[1], rep[0]];
       m.userData.id = id;
+      m.userData.brushed = !!def.brushed;
       return m;
     }
 
@@ -296,6 +332,7 @@
         return cache[key];
       },
       has: (id) => !!defs[id],
+      ready: () => Promise.all(pending),   // resolves when every picture used so far has loaded
       defs,
     };
   };

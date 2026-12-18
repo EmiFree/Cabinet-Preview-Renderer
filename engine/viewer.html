@@ -70,6 +70,7 @@ body.capture .tabs,body.capture .block,body.capture .hint{display:none}
   URL parameters (served mode, via tools "serve"):
     job=<folder under jobs/>   e.g. smith-kitchen or examples/example-features; required unless the page is a standalone build
     view=<view id>             start on this view
+    lite=1|0                   force the lighter phone settings on or off (default: on for touch screens)
     capture=1                  hide all UI (for screenshots); renders at the window size
     save=all|<id,id>           with capture=1: render those views and POST PNGs to /api/save (server must be running)
     w=<px>&h=<px>              size used by save=..., default 2400x1800
@@ -96,6 +97,16 @@ body.capture .tabs,body.capture .block,body.capture .hint{display:none}
     }
     const capture = Q.get('capture') === '1';
     if (capture) document.body.classList.add('capture');
+    // Phones and tablets: fewer shadow samples and smaller textures.
+    const lite = !capture && (Q.has('lite') ? Q.get('lite') === '1' : matchMedia('(pointer: coarse)').matches);
+    if (lite) CPR.maxTexture = 1024;
+
+    // Render style: "classic" (default: generated textures, plain light) or "realistic" (sky, soft shadows, room reflections, scanned surfaces).
+    const realistic = job.renderStyle === 'realistic';
+    if (realistic) {
+      job.lighting = { sky: 'sky-ocean-clouds', exposure: 0.85, softShadows: true, roomReflections: true, ...job.lighting };
+      for (const [id, d] of Object.entries(registry.materials)) if (d.realistic) registry.materials[id] = { ...d, ...d.realistic };
+    }
 
     const host = document.getElementById('view');
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -107,17 +118,73 @@ body.capture .tabs,body.capture .block,body.capture .hint{display:none}
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(renderer.domElement);
 
-    const lib = CPR.createMaterialLibrary(registry, (id, def) => images[id] || ('../textures/' + def.file), job.materials);
+    const lib = CPR.createMaterialLibrary(registry, (id, def) => images[def.file] || ('../textures/' + def.file), job.materials);
     const built = CPR.buildScene(job, lib);
     const scene = built.scene;
+    await lib.ready();
     const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
-    const syncBg = () => { scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--scene').trim() || '#dedbd4'); };
+    const skyId = job.lighting?.sky;
+    let skyDome = null;
+    if (skyId) {
+      // Sky picture (equirectangular): lights the room, shows in reflections and is the background.
+      const def = lib.defs[skyId];
+      if (!def || def.kind !== 'sky') throw new Error(`lighting.sky "${skyId}" is not a sky in textures/registry.json.`);
+      const img = new Image();
+      img.src = images[def.file] || ('../textures/' + def.file);
+      await img.decode().catch(() => { throw new Error(`Could not load the sky picture ${def.file}`); });
+      const W = Math.min(img.naturalWidth, renderer.capabilities.maxTextureSize), H = Math.round(W / 2);
+      // Turn the picture so its sun sits where the sunlight comes from (lighting.sunFrom).
+      const sf = job.lighting.sunFrom || [-1, 1.4, -0.4];
+      const uWanted = Math.atan2(sf[2], sf[0]) / (2 * Math.PI) + 0.5, shift = Math.round(((uWanted - (def.sun ? def.sun[0] : uWanted) + 1) % 1) * W);
+      const turned = (w, h) => {
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const g = cv.getContext('2d', { willReadFrequently: true }), s = Math.round(shift * w / W);
+        g.drawImage(img, s, 0, w, h); g.drawImage(img, s - w, 0, w, h);
+        return cv;
+      };
+      // Light: decode to linear and push the near-white clouds above 1, because an 8 bit picture clips them.
+      const lw = 1024, lh = 512, px = turned(lw, lh).getContext('2d').getImageData(0, 0, lw, lh).data;
+      const data = new Uint16Array(lw * lh * 4), gain = job.lighting.skyIntensity ?? def.intensity ?? 1, tint = job.lighting.skyTint ?? 0.4;
+      // Below the horizon the room sees its own floor and surroundings, not open water: use mostly a neutral bounce there.
+      const BOUNCE = [0.30, 0.285, 0.26];
+      const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+      for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
+        const i = (y * lw + x) * 4, o = ((lh - 1 - y) * lw + x) * 4;
+        const c = [lin(px[i]), lin(px[i + 1]), lin(px[i + 2])], l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+        if (y >= lh / 2) for (let k = 0; k < 3; k++) c[k] = c[k] * 0.2 + BOUNCE[k] * 0.8;
+        else for (let k = 0; k < 3; k++) c[k] = l + (c[k] - l) * tint;   // soften the blue, as a camera's white balance would
+        const boost = gain * (1 + 5 * Math.pow(Math.max(0, (l - 0.5) / 0.5), 2));
+        for (let k = 0; k < 3; k++) data[o + k] = THREE.DataUtils.toHalfFloat(c[k] * boost);
+        data[o + 3] = THREE.DataUtils.toHalfFloat(1);
+      }
+      const eq = new THREE.DataTexture(data, lw, lh, THREE.RGBAFormat, THREE.HalfFloatType);
+      eq.mapping = THREE.EquirectangularReflectionMapping; eq.magFilter = eq.minFilter = THREE.LinearFilter; eq.needsUpdate = true;
+      scene.environment = pmrem.fromEquirectangular(eq).texture; eq.dispose();
+      // Background: the full-size picture on a dome that follows the camera, in its own colours (no tone mapping).
+      const tex = new THREE.CanvasTexture(turned(W, H));
+      tex.encoding = THREE.sRGBEncoding; tex.wrapS = THREE.RepeatWrapping; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+      const geo = new THREE.SphereGeometry(1000, 96, 48);
+      const uv = geo.attributes.uv;   // three's sphere runs the other way round from its equirectangular lookup
+      for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+      skyDome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false, toneMapped: false }));
+      skyDome.renderOrder = -1000; skyDome.frustumCulled = false;
+      skyDome.onBeforeRender = (r, s, cam) => { skyDome.matrixWorld.setPosition(cam.position); skyDome.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, skyDome.matrixWorld); };
+      scene.add(skyDome);
+    } else scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+    let onBg = () => {};
+    const syncBg = () => { scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--scene').trim() || '#dedbd4'); onBg(); };
     if (capture) scene.background = new THREE.Color(job.captureBackground || '#dedbd4'); else {
       syncBg();
       matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncBg);
       new MutationObserver(syncBg).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     }
+
+    const room = !job.lighting?.roomReflections ? null : CPR.createRoomReflections(renderer, scene, pmrem);
+    const soft = job.lighting?.softShadows ?? false;
+    const ao = soft === false || soft === 0 ? null : CPR.createSoftShadows(renderer, scene, { strength: soft === true ? 1 : soft, samples: capture ? 64 : lite ? 10 : 20, blur: lite ? 2 : 3, full: capture });
+    renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;   // nothing in the room moves: draw the sun shadows once
+    if (room) room.snapshot();
+    const draw = () => { if (ao && ao.amount.value > 0) ao.update(camera); renderer.render(scene, camera); };
 
     // info block
     const info = job.info || {};
@@ -171,26 +238,46 @@ body.capture .tabs,body.capture .block,body.capture .hint{display:none}
       renderer.setSize(W, H, false); camera.aspect = W / H;
       for (const v of want) {
         camera.position.set(...v.position); controls.target.set(...v.target); camera.fov = v.fov || 38; camera.updateProjectionMatrix(); controls.update();
-        renderer.render(scene, camera);
+        draw();
         const blob = await new Promise((r) => renderer.domElement.toBlob(r, 'image/png'));
+        if (!blob || renderer.getContext().isContextLost()) throw new Error(`The browser lost its graphics while drawing ${v.id}; nothing was saved for it.`);   // would be a blank picture
         const name = (job.captureNames && job.captureNames[v.id]) || `${v.id}.png`;
         const path = `jobs/${Q.get('job')}/output/${name}`;
         const res = await fetch(`/api/save?path=${encodeURIComponent(path)}`, { method: 'POST', body: blob });
         if (!res.ok) throw new Error(`Saving ${name} failed: HTTP ${res.status} ${await res.text()}`);
         status.saved.push((await res.json()).path);
+        await new Promise((r) => setTimeout(r, 150));   // let other programs have the graphics card between pictures
       }
       status.ready = true; document.title = 'CPR READY';
       await fetch('/api/log', { method: 'POST', body: JSON.stringify({ kind: 'done', warnings: status.warnings, saved: status.saved }) });
       return;
     }
 
-    renderer.setAnimationLoop(() => {
+    // Draw only when something changed, so a page left open does not drain the battery.
+    let dirty = true, lastT = 0, slow = 0, stillSince = 0;
+    const lastView = new THREE.Matrix4(), lastProj = new THREE.Matrix4();
+    addEventListener('resize', () => { dirty = true; });
+    onBg = () => { dirty = true; };
+    renderer.setAnimationLoop((t) => {
       if (anim) {
         let k = Math.min(1, (performance.now() - anim.s) / 900); k = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
         camera.position.lerpVectors(anim.p0, anim.p1, k); controls.target.lerpVectors(anim.t0, anim.t1, k);
         camera.fov = anim.f0 + (anim.f1 - anim.f0) * k; camera.updateProjectionMatrix(); if (k >= 1) anim = null;
       }
-      controls.update(); renderer.render(scene, camera);
+      const dt = t - lastT; lastT = t;
+      controls.dampingFactor = 1 - Math.pow(0.95, Math.min(dt, 100) / 8.3);   // same coasting time on fast and slow screens
+      controls.update(); camera.updateMatrixWorld();
+      // Ignore the last invisible creep of the coasting (under a few hundredths of an inch).
+      const differs = (a, b) => a.elements.some((v, i) => Math.abs(v - b.elements[i]) > (i > 11 ? 0.02 : 1e-4));
+      const moved = differs(lastView, camera.matrixWorld) || !lastProj.equals(camera.projectionMatrix);
+      if (moved) { lastView.copy(camera.matrixWorld); lastProj.copy(camera.projectionMatrix); stillSince = t; }
+      if (ao) {
+        // Too slow while moving (under about 28 frames a second for a while): drop the soft shadows until the view rests.
+        if (moved && ao.amount.value > 0 && dt < 500) slow = dt > 36 ? slow + 1 : Math.max(0, slow - 1);
+        const want = slow >= 12 && t - stillSince < 150 ? 0 : 1, now = ao.amount.value;
+        if (want !== now) { ao.amount.value = want ? Math.min(1, now + 0.12) : 0; dirty = true; }
+      }
+      if (moved || dirty) { dirty = false; draw(); window.CPR_DRAWS = (window.CPR_DRAWS || 0) + 1; }
       if (!status.ready) { status.ready = true; document.title = capture ? 'CPR READY' : (info.title || 'Cabinet Preview'); }
     });
   } catch (e) { fail(e && e.stack ? `${e.message}\n\n${e.stack}` : String(e)); }
