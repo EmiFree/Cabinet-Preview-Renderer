@@ -616,6 +616,26 @@
       ],
       "source": "https://polyhaven.com/a/long_white_tiles"
     },
+    "light-grey-floor-tile": {
+      "label": "Light grey floor tile, 12 x 12 (lightened Poly Haven Granite Tile)",
+      "category": "tile",
+      "kind": "image",
+      "file": "polyhaven/files/granite_tile/diffuse_2k.jpg",
+      "normal": "polyhaven/files/granite_tile/nor_gl_1k.jpg",
+      "rough": "polyhaven/files/granite_tile/rough_1k.jpg",
+      "normalStrength": 0.6,
+      "color": "#b7b4ae",
+      "tint": [
+        6.4,
+        6.0,
+        5.4
+      ],
+      "repeatInches": [
+        60,
+        60
+      ],
+      "source": "https://polyhaven.com/a/granite_tile"
+    },
     "ph-granite-tile": {
       "label": "Dark grey granite floor tile (Poly Haven Granite Tile)",
       "category": "tile",
